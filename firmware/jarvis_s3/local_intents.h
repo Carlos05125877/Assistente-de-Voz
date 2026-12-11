@@ -160,8 +160,8 @@ static bool volume(const Toks& t, LocalIntent& r) {
                                   "e", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa", "cem", "dez", "quinze", nullptr};
   static const char* const VW[] = {"volume", nullptr};
   static const char* const MAIS[] = {"mais", nullptr};
-  static const char* const MAX[] = {"maximo", nullptr};
-  static const char* const MIN[] = {"minimo", nullptr};
+  static const char* const VMAX[] = {"maximo", nullptr};
+  static const char* const VMIN[] = {"minimo", nullptr};
   static const char* const PCT[] = {"%", "cento", nullptr};
   if (!onlyFrom(t, V)) return false;
   bool hasVol = find(t, VW) >= 0;
@@ -177,8 +177,8 @@ static bool volume(const Toks& t, LocalIntent& r) {
       r.kind = LI_VOL_SET; r.a = v > 100 ? 100 : v; return true;
     }
   }
-  if (find(t, MAX) >= 0) { r.kind = LI_VOL_SET; r.a = 100; return true; }
-  if (find(t, MIN) >= 0) { r.kind = LI_VOL_SET; r.a = 10; return true; }
+  if (find(t, VMAX) >= 0) { r.kind = LI_VOL_SET; r.a = 100; return true; }
+  if (find(t, VMIN) >= 0) { r.kind = LI_VOL_SET; r.a = 10; return true; }
   if (find(t, UP) >= 0 || louder) { r.kind = LI_VOL_UP; return true; }
   if (find(t, DOWN) >= 0 || softer) { r.kind = LI_VOL_DOWN; return true; }
   return false;

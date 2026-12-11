@@ -1,4 +1,5 @@
-// Teste no PC dos comandos locais:  g++ -std=c++17 -Wall -I../jarvis_s3 local_intents_test.cpp -o t && ./t
+// Teste no PC dos comandos locais (com os macros do sistema, como X_OK e MAX, que a ESP32 tambem define):
+//   g++ -std=gnu++17 -Wall -include unistd.h -include sys/param.h -I../jarvis_s3 local_intents_test.cpp -o t && ./t
 #include <cstdio>
 #include <cstring>
 #include "local_intents.h"

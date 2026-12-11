@@ -5,7 +5,7 @@ O sketch é o **`firmware/jarvis_s3/jarvis_s3.ino`**. Abra esse arquivo; os `.h`
 ## 4.1 Instale o suporte ao ESP32 e as bibliotecas
 1. Em **Arquivo → Preferências → URLs adicionais**, cole:
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
-2. Em **Ferramentas → Placa → Gerenciador de Placas**, instale **esp32** da Espressif, versão 3.3 ou mais nova.
+2. Em **Ferramentas → Placa → Gerenciador de Placas**, instale **esp32** da Espressif, versão **3.3.x** (por exemplo 3.3.13). A 4.0 usa o ESP-IDF 6 e ainda não foi testada com este firmware.
 3. No **Gerenciador de Bibliotecas**, instale **ArduinoJson**, versão **6.21.5**.
 4. Instale o decodificador de MP3 **arduino-libhelix**:
    1. Baixe o ZIP em https://github.com/pschatzmann/arduino-libhelix (*Code → Download ZIP*).
