@@ -53,7 +53,8 @@ static const char* MISC[] = {
   "Pronto.", "Timer de", "e", "iniciado.", "Alarme marcado", "todos os dias.", "Timers cancelados.",
   "Todos os alarmes foram apagados.", "Microfone desligado. Para religar, segure o botão por dois segundos.", "Um momento.",
 };
-enum Misc { X_OK, X_TIMER_DE, X_E, X_INICIADO, X_ALARME, X_DIARIO, X_TIMERS_OFF, X_ALARMS_OFF, X_MIC_OFF, X_UM_MOMENTO };
+// ids: x0 Pronto | x1 Timer de | x2 e | x3 iniciado | x4 Alarme marcado | x5 todos os dias | x6 Timers cancelados
+//      x7 Alarmes apagados | x8 Microfone desligado | x9 Um momento
 
 static int total() { int n = 0; for (auto& g : GROUPS) n += g.to - g.from + 1; return n; }
 
