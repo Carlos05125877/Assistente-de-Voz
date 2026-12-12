@@ -265,4 +265,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/api/*", "/login", "/logout", "/youversion/*", "/spotify/*"], excludedPath: ["/api/turn", "/api/say", "/api/tts"] };
+export const config = { path: ["/api/*", "/login", "/logout", "/youversion/*", "/spotify/*"], excludedPath: ["/api/turn", "/api/say", "/api/clips", "/api/tts"] }; // as mesmas rotas do voice.mjs
