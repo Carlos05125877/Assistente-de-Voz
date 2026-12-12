@@ -43,10 +43,52 @@ export async function spotifyExchange(code, redirectUri) {
 const api = (tok, path, method = "GET", body) =>
   fetchJSON("https://api.spotify.com/v1" + path, { method, headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
 
-export async function spotify({ action = "now_playing", q = "", type = "track", volume } = {}) {
+const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+
+/** Playlists da conta (criadas e seguidas), ate 200. null = sem permissao (reconectar). */
+async function userPlaylists(tok) {
+  const out = [];
+  for (let path = "/me/playlists?limit=50"; path && out.length < 200;) {
+    const r = await api(tok, path);
+    if (r.status === 401 || r.status === 403) return null;
+    if (r.status >= 300 || !r.json) break;
+    for (const p of r.json.items || []) if (p?.uri) out.push({ name: p.name || "", uri: p.uri, image: p.images?.[0]?.url || "", tracks: p.tracks?.total ?? p.items?.total ?? 0, owner: p.owner?.display_name || "" });
+    path = r.json.next ? r.json.next.replace("https://api.spotify.com/v1", "") : "";
+  }
+  return out;
+}
+
+/** Acha a playlist do usuario pelo nome falado: igual > comeca com > contem (todas as palavras). */
+export function matchPlaylist(list, q) {
+  const n = norm(q);
+  if (!n) return null;
+  const words = n.split(" ");
+  return list.find((p) => norm(p.name) === n) || list.find((p) => norm(p.name).startsWith(n)) ||
+    list.find((p) => { const pn = norm(p.name); return words.every((w) => pn.includes(w)); }) || null;
+}
+
+export async function spotify({ action = "now_playing", q = "", type = "track", volume, uri = "" } = {}) {
   const tok = await spotifyToken();
   if (!tok) return { ok: false, message: "O Spotify ainda não está conectado. Conecte no painel, na aba Spotify." };
-  const noDevice = (r) => r.status === 404 ? " Abra o Spotify em algum aparelho para eu conseguir tocar." : "";
+  const noDevice = (r) => r.status === 404 ? " Abra o Spotify em algum aparelho para eu conseguir tocar."
+    : r.status === 403 ? " O Spotify recusou: tocar pela API exige conta Premium." : "";
+  if (action === "playlists") {
+    const list = await userPlaylists(tok);
+    if (!list) return { ok: false, playlists: [], message: "Reconecte o Spotify no painel para liberar o acesso às suas playlists." };
+    return { ok: true, playlists: list, message: list.length ? `Você tem ${list.length} playlists.` : "Não encontrei playlists na sua conta." };
+  }
+  if (action === "play_uri" && /^spotify:(playlist|album|artist):[A-Za-z0-9]+$/.test(uri)) {
+    const r = await api(tok, "/me/player/play", "PUT", { context_uri: uri });
+    return r.status < 300 ? { ok: true, message: "Tocando." } : { ok: false, message: "Não consegui tocar." + noDevice(r) };
+  }
+  if (action === "play_query" && q && type === "playlist") {      // primeiro as playlists da pessoa
+    const list = await userPlaylists(tok);
+    const mine = list && matchPlaylist(list, q);
+    if (mine) {
+      const r = await api(tok, "/me/player/play", "PUT", { context_uri: mine.uri });
+      return r.status < 300 ? { ok: true, message: `Tocando a sua playlist ${mine.name}.`, track: mine.name } : { ok: false, message: `Não consegui tocar a playlist ${mine.name}.` + noDevice(r) };
+    }
+  }
   if (volume !== undefined && volume !== "" && +volume >= 0) {
     const r = await api(tok, `/me/player/volume?volume_percent=${Math.max(0, Math.min(100, +volume))}`, "PUT");
     if (action === "volume") return { ok: r.status < 300, message: r.status < 300 ? `Volume do Spotify em ${volume} por cento.` : "Não consegui mudar o volume." + noDevice(r) };

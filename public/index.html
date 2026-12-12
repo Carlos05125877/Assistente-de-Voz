@@ -68,6 +68,11 @@
   .msg.u{background:#12243c;margin-left:auto} .msg.j{background:#0a1c22;border:1px solid #154553}
   .msg small{display:block;color:var(--mute);font-size:11px;margin-bottom:2px}
   .cover{width:96px;height:96px;border-radius:10px;background:#13233a center/cover;flex:none}
+  .plgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:10px}
+  .pl{background:none;border:1px solid var(--line);border-radius:10px;padding:8px;cursor:pointer;text-align:left;color:inherit;font:inherit;min-width:0}
+  .pl:hover{border-color:var(--accent,#2dd4ff)}
+  .pl .cover{width:100%;height:auto;aspect-ratio:1}
+  .pl b{display:block;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .toggle{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
   .toggle input{width:16px;height:16px;accent-color:var(--cyan)}
   .err{background:#2a0f17;border:1px solid #5a2230;color:#ffb3bf;padding:9px 11px;border-radius:8px;margin:8px 0;font-size:13px}
@@ -320,6 +325,11 @@
           </details>
         </div>
       </div>
+      <div class="card" style="margin-top:16px">
+        <h3>Minhas playlists <span class="r"><button class="btn sm" onclick="spLists()">Carregar</button></span></h3>
+        <div class="hint" id="sPlMsg">Clique em Carregar. Por voz: "Jarvis, toca minha playlist treino".</div>
+        <div id="sPl" class="plgrid"></div>
+      </div>
     </section>
 
     <!-- ================= ASSISTENTE ================= -->
@@ -524,7 +534,7 @@ function go(tab){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on', s.id===tab));
   $('title').textContent = TITLES[tab]; history.replaceState(null,'','#'+tab);
-  if(tab==='spotify') spNow();
+  if(tab==='spotify'){ spNow(); if(!$('sPl').children.length && S?.spotify?.connected) spLists(); }
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.tab));
 
@@ -558,6 +568,13 @@ async function saveVoice(){ const d=await post('/api/settings',{voice:$('vVoice'
 // ---------- spotify
 async function sp(action, extra=''){ const d=await api('/api/spotify?action='+action+extra); if(d){ toast(d.message); setTimeout(spNow, 900);} }
 async function spSearch(){ const q=val('sQ'); if(!q) return; $('sMsg').textContent='Buscando...'; const d=await api('/api/spotify?action=play_query&q='+encodeURIComponent(q)+'&type='+$('sType').value); if(d){ $('sMsg').textContent=d.message; setTimeout(spNow,1200);} }
+async function spLists(){
+  $('sPlMsg').textContent='Carregando...';
+  const d=await api('/api/spotify?action=playlists'); if(!d) return;
+  $('sPlMsg').textContent=d.message;
+  $('sPl').innerHTML=(d.playlists||[]).map(p=>`<button class="pl" data-uri="${esc(p.uri)}" title="${esc(p.name)}"><div class="cover" style="${p.image?`background-image:url('${esc(p.image)}')`:''}"></div><b>${esc(p.name)}</b><span class="small muted">${p.tracks||0} músicas</span></button>`).join('');
+  $('sPl').querySelectorAll('.pl').forEach(b=>b.onclick=()=>sp('play_uri','&uri='+encodeURIComponent(b.dataset.uri)));
+}
 const mmss = ms => { const s=Math.floor((ms||0)/1000); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
 async function spNow(){
   if(!S?.spotify?.connected) return;

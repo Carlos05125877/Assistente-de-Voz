@@ -204,7 +204,7 @@ export default async (req) => {
     if (path === "/api/news") return json(await getNews(p.get("topic") || "", 8));
     if (path === "/api/quotes") return json(await getQuotes());
     if (path === "/api/wiki") return json(await wikiSummary(p.get("q")));
-    if (path === "/api/spotify") return json(await spotify({ action: p.get("action") || "now_playing", q: p.get("q") || "", type: p.get("type") || "track", volume: p.get("volume") ?? undefined }));
+    if (path === "/api/spotify") return json(await spotify({ action: p.get("action") || "now_playing", q: p.get("q") || "", type: p.get("type") || "track", volume: p.get("volume") ?? undefined, uri: p.get("uri") || "" }));
     if (path === "/api/smart/devices" && M === "POST") { const b = await req.json(); await setJSON("smart_devices", b.devices || []); return json({ ok: true, devices: b.devices || [] }); }
     if (path === "/api/smart/control") { const b = await req.json(); return json({ ok: true, message: await smartControl(b.name, b.state, b.brightness ?? -1, b.color || "") }); }
     if (path === "/api/assistant/data") return assistantData();
@@ -254,7 +254,7 @@ export default async (req) => {
       if (p.get("client_id")) await update("secrets", {}, (s) => { s.spotify_client_id = p.get("client_id").trim(); if (p.get("client_secret")) s.spotify_client_secret = p.get("client_secret").trim(); });
       const sp = await spotifyCfg();
       if (!sp.client_id) return redirect("/#spotify");
-      const scope = "user-read-playback-state user-modify-playback-state user-read-currently-playing";
+      const scope = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative";
       return redirect("https://accounts.spotify.com/authorize?" + new URLSearchParams({ response_type: "code", client_id: sp.client_id, scope, redirect_uri: `${url.origin}/spotify/callback` }));
     }
     return json({ error: "rota não encontrada" }, 404);

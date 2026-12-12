@@ -36,7 +36,7 @@ export async function routeDirect(text, st = {}, ctx = {}) {
   if ((m = t.match(/^(?:toca|tocar|play|quero ouvir|(?:coloca|bota|poe)(?=.*\b(?:musica|playlist|album|som)\b))(?: a| o| as| os| uma| um)? (.{2,80}?)(?: no spotify)?$/))
       && !/\b(lista|alarme|timer|lembrete|despertador|volume)\b/.test(m[1])) {
     let q = m[1], type = "track";
-    if (/\bplaylist\b/.test(q)) { type = "playlist"; q = q.replace(/\b(a |uma )?playlist( de| do| da)?\b/, "").trim(); }
+    if (/\bplaylist\b/.test(q)) { type = "playlist"; q = q.replace(/\b(a |uma |minha |minhas |as )?playlists?( de| do| da| chamada)?\b/, "").replace(/^(minha|minhas)\b/, "").trim(); }
     else if ((m = q.match(/^(?:musicas?|som) (?:d[aoe]s?|da banda|do cantor|da cantora) (.+)$/))) { type = "artist"; q = m[1]; }
     else if ((m = q.match(/^(?:o )?album (.+)$/))) { type = "album"; q = m[1]; }
     if (q.length >= 2) return say((await spotify({ action: "play_query", q, type })).message);

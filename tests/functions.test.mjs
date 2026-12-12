@@ -13,6 +13,7 @@ globalThis.__JARVIS_STORE__ = {
 globalThis.__JARVIS_TTS__ = async function* (text) { yield new TextEncoder().encode(`MP3[${text.length}]`); };
 globalThis.__JARVIS_ENV__ = { PANEL_PASSWORD: "segredo", DEVICE_TOKEN: "tok123" };
 let geminiReply = null, groqReply = null;
+const spotifyPlays = [];
 const calls = [];
 globalThis.fetch = async (url, opts = {}) => {
   url = String(url); calls.push(url);
@@ -43,6 +44,11 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.includes("bible.youversionapi.com/3.1/chapter.json"))
     return J({ response: { data: { content: '<div><span class="verse" data-usfm="PHP.4.6"><span class="label">6</span><span class="content">Não andem ansiosos por coisa alguma.</span></span><span class="verse" data-usfm="PHP.4.7"><span class="content">E a paz de Deus guardará.</span></span></div>' } } });
   if (url.includes("open-meteo")) return J({ current: { temperature_2m: 25, apparent_temperature: 26, relative_humidity_2m: 60, wind_speed_10m: 8, weather_code: 1 }, daily: { time: ["2026-11-21"], temperature_2m_max: [30], temperature_2m_min: [18], precipitation_probability_max: [10], weather_code: [1] } });
+  if (url.startsWith("https://api.spotify.com/v1/me/playlists"))
+    return J({ items: [{ name: "Treino Pesado", uri: "spotify:playlist:abc", images: [{ url: "https://i/1.jpg" }], tracks: { total: 12 } },
+                       { name: "Rock Nacional", uri: "spotify:playlist:def", images: [], tracks: { total: 30 } }], next: null });
+  if (url.startsWith("https://api.spotify.com/v1/me/player/play")) { spotifyPlays.push(JSON.parse(opts.body || "{}")); return new Response(null, { status: 204 }); }
+  if (url.startsWith("https://api.spotify.com/v1/search")) { spotifyPlays.push({ search: url }); return J({ playlists: { items: [] }, tracks: { items: [] } }); }
   return new Response("", { status: 404 });
 };
 
@@ -248,4 +254,20 @@ test("sync: comandos resolvidos no ESP32 aparecem nas conversas do painel; cfg l
   const last = st.conversations[st.conversations.length - 1];
   assert.equal(last.via, "esp32");
   assert.equal(last.user, "que horas são");
+});
+
+test("Spotify: lista as playlists da conta e 'toca minha playlist' usa a da pessoa", async () => {
+  mem.set("spotify", JSON.stringify({ refresh_token: "r", access_token: "at", expires_at: Date.now() + 3600e3 }));
+  await api(req("/api/secrets", { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: { spotify_client_id: "cid" } }));
+  const d = await (await api(req("/api/spotify?action=playlists", { headers: { cookie } }))).json();
+  assert.deepEqual(d.playlists.map((p) => p.name), ["Treino Pesado", "Rock Nacional"]);
+  assert.equal(d.playlists[0].tracks, 12);
+  spotifyPlays.length = 0;
+  const r = await turnText("Jarvis, toca minha playlist treino");
+  assert.equal(via(r), "regra");
+  assert.deepEqual(spotifyPlays, [{ context_uri: "spotify:playlist:abc" }]);   // sem busca no catalogo
+  spotifyPlays.length = 0;
+  const p = await (await api(req("/api/spotify?action=play_uri&uri=" + encodeURIComponent("spotify:playlist:def"), { headers: { cookie } }))).json();
+  assert.equal(p.ok, true);
+  assert.deepEqual(spotifyPlays, [{ context_uri: "spotify:playlist:def" }]);
 });
