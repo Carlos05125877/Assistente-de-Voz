@@ -1,6 +1,7 @@
 // Spotify Web API (OAuth2 Authorization Code). Refresh token guardado no Netlify Blobs.
 import { getJSON, setJSON } from "./store.mjs";
 import { fetchJSON } from "./util.mjs";
+import { musica } from "./musica.mjs";
 
 export async function spotifyCfg() {
   const sec = await getJSON("secrets", {});
@@ -68,6 +69,11 @@ export function matchPlaylist(list, q) {
 }
 
 export async function spotify({ action = "now_playing", q = "", type = "track", volume, uri = "" } = {}) {
+  // com a biblioteca propria configurada, os comandos de musica vao para ela (o Jarvis toca nos alto-falantes)
+  if (!["playlists", "play_uri"].includes(action)) {
+    const lib = await musica({ action: volume !== undefined && volume !== "" && action !== "play_query" ? "volume" : action, q, type });
+    if (lib) return lib;
+  }
   const tok = await spotifyToken();
   if (!tok) return { ok: false, message: "O Spotify ainda não está conectado. Conecte no painel, na aba Spotify." };
   const noDevice = (r) => r.status === 404 ? " Abra o Spotify em algum aparelho para eu conseguir tocar."

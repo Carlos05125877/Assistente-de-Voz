@@ -53,7 +53,8 @@ static const char* MISC[] = {
   "Pronto.", "Timer de", "e", "iniciado.", "Alarme marcado", "todos os dias.", "Timers cancelados.",
   "Todos os alarmes foram apagados.", "Microfone desligado. Para religar, segure o botão por dois segundos.", "Um momento.",
 };
-enum Misc { X_OK, X_TIMER_DE, X_E, X_INICIADO, X_ALARME, X_DIARIO, X_TIMERS_OFF, X_ALARMS_OFF, X_MIC_OFF, X_UM_MOMENTO };
+enum Misc { X_PRONTO,  // X_PRONTO, nao X_OK: X_OK e macro do unistd.h
+            X_TIMER_DE, X_E, X_INICIADO, X_ALARME, X_DIARIO, X_TIMERS_OFF, X_ALARMS_OFF, X_MIC_OFF, X_UM_MOMENTO };
 
 static int total() { int n = 0; for (auto& g : GROUPS) n += g.to - g.from + 1; return n; }
 

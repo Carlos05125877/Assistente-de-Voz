@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Player da biblioteca de musicas do J.A.R.V.I.S.
+
+Toca os arquivos de /srv/jarvis-musicas no Icecast local (o mesmo stream que o ESP32 ouve)
+e recebe comandos do Netlify em http://IP:8001/cmd?action=...  (assinados com HMAC).
+
+  arquivo -> ffmpeg (decodifica, PCM) -> ffmpeg (MP3 128k, ritmo real) -> Icecast :8000
+O codificador fica ligado entre uma musica e outra (o ESP32 nao perde a conexao).
+Pausado = codificador desligado: o mount some e o ESP32 para de tocar.
+
+So usa a biblioteca padrao do Python e o ffmpeg do apt.
+"""
+import difflib
+import hashlib
+import hmac
+import json
+import os
+import random
+import re
+import subprocess
+import threading
+import time
+import unicodedata
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+LIB = os.environ.get("MUSICAS", "/srv/jarvis-musicas")
+KEY = bytes.fromhex(os.environ["PLAYER_KEY"])
+ICECAST = f"icecast://source:{os.environ['SOURCE_PASS']}@127.0.0.1:8000/{os.environ['MOUNT']}.mp3"
+PORT = int(os.environ.get("PLAYER_PORT", "8001"))
+EXT = {".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm"}
+BYTES_PER_SEC = 44100 * 2 * 2
+CHUNK = 16384
+
+JUNK = re.compile(r"\b(ao vivo|clipe oficial|video oficial|official (music )?video|lyric video|lyrics|audio oficial|"
+                  r"videoclipe|clipe|oficial|official|live|hd|4k)\b", re.I)
+STOP = {"a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "musica", "cancao", "louvor", "um", "uma"}
+
+
+def norm(s):
+    s = unicodedata.normalize("NFD", s.lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def title(fn):
+    t = os.path.splitext(fn)[0]
+    t = re.sub(r"\([^)]*\.(com|net|org|br|info)[^)]*\)", " ", t, flags=re.I)   # (SiteDeDownload.com)
+    t = re.sub(r"#\S+", " ", t)                                                  # hashtags
+    t = re.sub(r"[_\-•|]+", " ", t)
+    t = JUNK.sub(" ", t)
+    t = re.sub(r"[()\[\]]", " ", t)
+    return re.sub(r"\s+", " ", t).strip() or fn
+
+
+def library():
+    try:
+        names = sorted(f for f in os.listdir(LIB)
+                       if os.path.splitext(f)[1].lower() in EXT and os.path.isfile(os.path.join(LIB, f)))
+    except FileNotFoundError:
+        names = []
+    return [{"file": f, "title": title(f), "n": norm(title(f))} for f in names]
+
+
+def search(q, lib, many=False):
+    """Musicas que combinam com o que foi falado, da melhor para a pior."""
+    nq = norm(q)
+    words = [w for w in nq.split() if w not in STOP] or nq.split()
+    if not words:
+        return []
+    scored = []
+    for t in lib:
+        tw = t["n"].split()
+        hits = sum(1 for w in words if w in tw or any(x.startswith(w) for x in tw if len(w) >= 3))
+        # tolerancia a erro de transcricao: compara cada palavra com a mais parecida do titulo
+        fuzzy = sum(max((difflib.SequenceMatcher(None, w, x).ratio() for x in tw), default=0) for w in words)
+        score = hits / len(words) * 0.7 + fuzzy / len(words) * 0.3
+        if t["n"].find(" ".join(words)) >= 0:
+            score += 0.3
+        scored.append((score, t))
+    scored.sort(key=lambda x: -x[0])
+    good = [t for s, t in scored if s >= 0.6]
+    if many:
+        return good
+    return good[:1] or [t for s, t in scored[:1] if s >= 0.45]
+
+
+class Player:
+    def __init__(self):
+        self.lock = threading.Condition()
+        self.queue, self.idx, self.state = [], -1, "stopped"
+        self.enc = self.dec = None
+        self.gen = 0          # muda a cada troca de musica: descarta audio lido da musica anterior
+        self.pos = 0          # bytes de PCM tocados da musica atual
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    # ---------------------------------------------------------------- processos
+    def _kill(self, p):
+        if p and p.poll() is None:
+            p.kill()
+        try:
+            p and p.wait(timeout=2)
+        except Exception:
+            pass
+
+    def _stop_enc(self):
+        self._kill(self.enc)
+        self.enc = None
+
+    def _stop_dec(self):
+        self._kill(self.dec)
+        self.dec = None
+        self.pos = 0
+
+    def _ensure_enc(self):
+        if self.enc and self.enc.poll() is None:
+            return
+        self.enc = subprocess.Popen(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", "pipe:0",
+             "-c:a", "libmp3lame", "-b:a", "128k", "-content_type", "audio/mpeg", "-ice_name", "JARVIS", "-f", "mp3", ICECAST],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+
+    def _open_dec(self):
+        t = self.queue[self.idx]
+        print(f"tocando: {t['file']}", flush=True)
+        self.dec = subprocess.Popen(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", os.path.join(LIB, t["file"]), "-vn",
+             "-f", "s16le", "-ar", "44100", "-ac", "2", "pipe:1"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        self.pos = 0
+
+    # ---------------------------------------------------------------- laco de audio
+    def loop(self):
+        while True:
+            with self.lock:
+                while self.state != "playing":
+                    self.lock.wait()
+                if self.dec is None:
+                    if not (0 <= self.idx < len(self.queue)):
+                        self._set_stopped()
+                        continue
+                    try:
+                        self._open_dec()
+                    except Exception as e:
+                        print("erro ao abrir:", e, flush=True)
+                        self.idx += 1
+                        continue
+                self._ensure_enc()
+                dec, enc, gen = self.dec, self.enc, self.gen
+            data = dec.stdout.read(CHUNK)
+            with self.lock:
+                if gen != self.gen or self.state != "playing":
+                    continue
+                if not data:                    # fim da musica: proxima da fila
+                    self._stop_dec()
+                    self.idx += 1
+                    self.gen += 1
+                    continue
+            try:
+                enc.stdin.write(data)          # bloqueia no ritmo real (ffmpeg -re)
+                with self.lock:
+                    if gen == self.gen:
+                        self.pos += len(data)
+            except (BrokenPipeError, ValueError, OSError):
+                with self.lock:
+                    if self.enc is enc:
+                        self._stop_enc()
+
+    def _set_stopped(self):
+        self._stop_dec()
+        self._stop_enc()
+        self.state = "stopped"
+        self.idx = -1
+        self.queue = []
+
+    # ---------------------------------------------------------------- comandos
+    def current(self):
+        return self.queue[self.idx]["title"] if 0 <= self.idx < len(self.queue) else ""
+
+    def info(self, **extra):
+        return {"ok": True, "state": self.state, "track": self.current(), "position": round(self.pos / BYTES_PER_SEC),
+                "queue": len(self.queue), "index": self.idx, **extra}
+
+    def play(self, tracks):
+        with self.lock:
+            self._stop_dec()
+            self.queue, self.idx, self.state = tracks, 0, "playing"
+            self.gen += 1
+            self.lock.notify_all()
+            return self.info()
+
+    def command(self, action, q="", typ="track"):
+        lib = library()
+        with self.lock:
+            if action == "status":
+                return self.info(library=len(lib))
+            if action == "list":
+                return self.info(library=len(lib), titles=[t["title"] for t in lib])
+            if action == "pause":
+                if self.state == "playing":
+                    self.state = "paused"
+                    self._stop_enc()
+                return self.info()
+            if action == "stop":
+                self._set_stopped()
+                return self.info()
+            if action == "resume":
+                if self.state == "paused":
+                    self.state = "playing"
+                    self.lock.notify_all()
+                    return self.info()
+                if self.state == "playing":
+                    return self.info()
+                action = "play_all"
+            if action in ("next", "previous"):
+                if not self.queue:
+                    action = "play_all"
+                else:
+                    self._stop_dec()
+                    self.idx = (self.idx + 1) if action == "next" else max(0, self.idx - 1)
+                    if self.idx >= len(self.queue):
+                        self.idx = 0
+                        random.shuffle(self.queue)
+                    self.gen += 1
+                    self.state = "playing"
+                    self.lock.notify_all()
+                    return self.info()
+        if not lib:
+            return {"ok": False, "error": "biblioteca vazia", "library": 0}
+        if action == "play_all":
+            random.shuffle(lib)
+            return self.play(lib) | {"library": len(lib), "mode": "all"}
+        if action == "play":
+            found = search(q, lib, many=(typ == "artist"))
+            if not found:
+                return {"ok": True, "found": False, "state": self.state, "library": len(lib)}
+            rest = [t for t in lib if t not in found]
+            random.shuffle(rest)
+            if typ == "artist":
+                random.shuffle(found)
+                return self.play(found) | {"found": True, "matches": len(found)}
+            return self.play(found[:1] + rest) | {"found": True}
+        return {"ok": False, "error": "acao desconhecida"}
+
+
+PLAYER = Player()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "jarvis-player"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def reply(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path != "/cmd":
+            return self.reply(404, {"ok": False})
+        ts, sig = self.headers.get("X-Ts", ""), self.headers.get("X-Sig", "")
+        want = hmac.new(KEY, f"{ts}\n{self.path}".encode(), hashlib.sha256).hexdigest()
+        if not ts.isdigit() or abs(time.time() - int(ts)) > 120 or not hmac.compare_digest(sig, want):
+            return self.reply(403, {"ok": False, "error": "assinatura invalida"})
+        p = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            res = PLAYER.command(p.get("action", "status"), p.get("q", "")[:120], p.get("type", "track"))
+        except Exception as e:
+            res = {"ok": False, "error": str(e)}
+        print(f"{p.get('action')} {p.get('q', '')!r} -> {res.get('state')} {res.get('track', '')!r}", flush=True)
+        self.reply(200, res)
+
+
+if __name__ == "__main__":
+    print(f"player ouvindo na porta {PORT}, biblioteca {LIB} ({len(library())} musicas)", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

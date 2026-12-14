@@ -1,0 +1,21 @@
+[Unit]
+Description=J.A.R.V.I.S. - aparelho Spotify (librespot -> ffmpeg -> Icecast)
+After=network-online.target icecast2.service
+Wants=network-online.target
+Requires=icecast2.service
+
+[Service]
+User=jarvis
+Group=jarvis
+ExecStart=/usr/local/bin/jarvis-musica.sh
+Restart=always
+RestartSec=5
+# isolamento: so le e escreve a propria pasta
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/jarvis-musica
+
+[Install]
+WantedBy=multi-user.target

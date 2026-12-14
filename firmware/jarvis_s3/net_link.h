@@ -199,7 +199,14 @@ public:
   /** Envia a fala do Listener ao Whisper. "" = nada falado, "#erro" = falha. */
   String transcribe(Listener& mic, const String& key, const String& model) {
     if (key.length() < 10) { Serial.println("❌ Chave do Groq ausente (painel > Chaves de API)"); mic.cancelCapture(); return "#erro"; }
-    if (!warm()) { Serial.println("❌ Groq inacessível"); mic.cancelCapture(); return "#erro"; }
+    if (!warm()) {
+      char err[96] = "";
+      c.lastError(err, sizeof(err));
+      Serial.printf("❌ Groq inacessível (%s) | RAM interna livre %u KB, maior bloco %u KB\n", err,
+                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                    (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+      mic.cancelCapture(); return "#erro";
+    }
     const char* B = "----JarvisS3";
     String head = String("--") + B + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + model +
                   "\r\n--" + B + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\npt\r\n--" + B +

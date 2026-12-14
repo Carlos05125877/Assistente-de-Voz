@@ -55,8 +55,9 @@ public:
     if (!data) { Serial.println("❌ Falha ao iniciar o AFE"); return false; }
 
     capture = makeStream(CAPTURE_RING_BYTES, 1, true);
-    xTaskCreatePinnedToCore(feedTask, "afe_feed", 6144, this, 5, nullptr, 0);
-    xTaskCreatePinnedToCore(fetchTask, "afe_fetch", 6144, this, 5, nullptr, 1);
+    // pilhas folgadas: a supressao de ruido (WebRTC NS) roda dentro do feed e usa muita pilha na FFT
+    xTaskCreatePinnedToCore(feedTask, "afe_feed", 16384, this, 5, nullptr, 0);
+    xTaskCreatePinnedToCore(fetchTask, "afe_fetch", 12288, this, 5, nullptr, 1);
     ready = true;
     return true;
   }
@@ -131,13 +132,28 @@ private:
         avail -= drop;
       }
       size_t got = xStreamBufferReceive(rs, ref, chunk * sizeof(int16_t), 0) / sizeof(int16_t);
+#if MIC_DEBUG
+      static uint32_t dbgT = 0; static int32_t dbgPeak = 0, dbgRaw = 0; static uint32_t dbgClip = 0;
+#endif
       for (int i = 0; i < chunk; ++i) {
         int32_t v = raw[i] >> MIC_SHIFT_BITS;
+#if MIC_DEBUG
+        int32_t a = v < 0 ? -v : v; if (a > dbgPeak) dbgPeak = a; if (a > 32767) dbgClip++;
+        if (raw[i] != 0) dbgRaw++;
+#endif
         v = v > 32767 ? 32767 : (v < -32768 ? -32768 : v);
         in[i * nch] = L->micMuted ? 0 : (int16_t)v;
         if (nch > 1) in[i * nch + 1] = i < (int)got ? ref[i] : 0;
       }
       L->afe->feed(L->data, in);
+#if MIC_DEBUG
+      if (millis() - dbgT >= 1000) {   // 1x por segundo: pico (0-32767), amostras nao-zero e cortes
+        dbgT = millis();
+        Serial.printf("🎚️ mic pico %5ld | %s | cortes %lu | wakes %lu\n", (long)dbgPeak,
+                      dbgRaw ? "dados OK" : "SEM DADOS (fios SD/WS/SCK?)", (unsigned long)dbgClip, (unsigned long)L->wakeCount);
+        dbgPeak = 0; dbgRaw = 0; dbgClip = 0;
+      }
+#endif
     }
   }
 

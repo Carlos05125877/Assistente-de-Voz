@@ -14,13 +14,13 @@
 #endif
 
 #ifndef WIFI_SSID
-#define WIFI_SSID "SEU_WIFI_SSID"
+#define WIFI_SSID "MinhaRede"
 #endif
 #ifndef WIFI_PASSWORD
-#define WIFI_PASSWORD "SUA_SENHA_WIFI"
+#define WIFI_PASSWORD "minha-senha"
 #endif
 #ifndef NETLIFY_URL
-#define NETLIFY_URL "https://seu-jarvis.netlify.app"
+#define NETLIFY_URL "https://SEU-SITE.netlify.app"
 #endif
 #ifndef DEVICE_TOKEN
 #define DEVICE_TOKEN ""
@@ -29,7 +29,7 @@
 #define GROQ_API_KEY ""
 #endif
 #ifndef OTA_PASSWORD
-#define OTA_PASSWORD "jarvis-ota"
+#define OTA_PASSWORD "troque-esta-senha"
 #endif
 #define GROQ_STT_MODEL_DEFAULT "whisper-large-v3-turbo"
 #define HOSTNAME_MDNS        "jarvis"
@@ -49,7 +49,10 @@
 
 // ==== Audio ====
 #define MIC_SAMPLE_RATE      16000      // WakeNet / AFE / Whisper
-#define MIC_SHIFT_BITS       14         // INMP441 24-bit em slot de 32 -> 16-bit (ajuste o ganho aqui)
+#define MIC_SHIFT_BITS       16         // INMP441 24-bit em slot de 32 -> 16-bit. Maior = menos ganho (era 14: cortava a fala)
+#ifndef MIC_DEBUG
+#define MIC_DEBUG            0          // 1 = mostra o nivel do microfone no Serial a cada 1 s (teste); 0 = desliga
+#endif
 #define SPK_SAMPLE_RATE      24000      // MP3 do Edge TTS
 #define MP3_RING_BYTES       (256 * 1024)   // ~42 s de MP3 48 kbps na PSRAM: troca de partes sem pausa
 #define CAPTURE_RING_BYTES   (MIC_SAMPLE_RATE * 2 * 14)  // 14 s de fala limpa na PSRAM

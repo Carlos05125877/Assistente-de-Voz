@@ -1,0 +1,24 @@
+[Unit]
+Description=J.A.R.V.I.S. - player da biblioteca de musicas (arquivos -> ffmpeg -> Icecast)
+After=network-online.target icecast2.service
+Wants=network-online.target
+Requires=icecast2.service
+
+[Service]
+User=jarvis
+Group=jarvis
+EnvironmentFile=/etc/jarvis-musica.env
+EnvironmentFile=/etc/jarvis-player.env
+ExecStart=/usr/bin/python3 -u /usr/local/bin/jarvis-player.py
+Restart=always
+RestartSec=3
+# isolamento: so le a pasta de musicas, nao escreve em lugar nenhum
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/srv/jarvis-musicas
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target

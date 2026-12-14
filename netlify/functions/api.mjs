@@ -14,8 +14,8 @@ import { loadDevice, queue, sayOnDevice, saveDeviceState, isOnline, alarmsOf, re
 const T0 = Date.now();
 const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers } });
 const redirect = (to, headers = {}) => new Response(null, { status: 302, headers: { Location: to, ...headers } });
-const SECRET_KEYS = ["groq_api_key", "gemini_api_key", "gemini_model", "chat_model", "stt_model", "tuya_access_id", "tuya_access_secret", "tuya_host", "smart_webhook_url", "spotify_client_id", "spotify_client_secret"];
-const PLAIN_SECRETS = new Set(["gemini_model", "chat_model", "stt_model", "tuya_host", "smart_webhook_url", "spotify_client_id"]);
+const SECRET_KEYS = ["groq_api_key", "gemini_api_key", "gemini_model", "chat_model", "stt_model", "tuya_access_id", "tuya_access_secret", "tuya_host", "smart_webhook_url", "spotify_client_id", "spotify_client_secret", "musica_url"];
+const PLAIN_SECRETS = new Set(["gemini_model", "chat_model", "stt_model", "tuya_host", "smart_webhook_url", "spotify_client_id", "musica_url"]);
 const bumpCfg = () => setJSON("cfg_v", { v: Date.now() });
 const remember = (key, text) => setJSON(`spoken/${key}`, String(text || ""));
 async function speak(text) { await remember("last", text); await sayOnDevice(text, splitForTts); }

@@ -141,7 +141,8 @@ static const char* const ASK[] = {"me", "diz", "diga", "fala", "fale", "voce", "
 
 static bool timeQ(const Toks& t) {
   static const char* const O[] = {"que horas sao", "que hora e", "que horas e", "que horas", "horas", "as horas", "que horas que sao",
-                                  "quantas horas", "qual a hora", "qual e a hora", "hora certa", "a hora certa", nullptr};
+                                  "quantas horas", "qual a hora", "qual e a hora", "hora certa", "a hora certa",
+                                  "qual o horario", "qual e o horario", "o horario", "horario", "que horario e", nullptr};
   return phrase(t, O, ASK);
 }
 static bool dateQ(const Toks& t) {

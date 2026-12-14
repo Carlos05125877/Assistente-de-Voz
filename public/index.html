@@ -488,6 +488,7 @@ som"></textarea>
           <div class="row"><span class="small muted" style="width:130px">Tuya Secret</span><input class="grow" type="password" id="sec_tuya_access_secret"></div>
           <div class="row"><span class="small muted" style="width:130px">Tuya host</span><input class="grow" id="sec_tuya_host" placeholder="openapi.tuyaus.com"></div>
           <div class="row"><span class="small muted" style="width:130px">Webhook casa</span><input class="grow" id="sec_smart_webhook_url" placeholder="opcional (Home Assistant etc.)"></div>
+          <div class="row"><span class="small muted" style="width:130px">Servidor de músicas</span><input class="grow" id="sec_musica_url" placeholder="http://IP:8001 (player da Oracle; vazio = Spotify)"></div>
           <div class="row"><button class="btn pri" onclick="saveSecrets()">Salvar chaves</button><span class="small muted">Campos vazios mantêm o valor atual.</span></div>
         </div>
         <div class="card">
@@ -617,7 +618,7 @@ async function activatePlan(id){ const d=await api('/api/bible/youversion?action
 function readPlanDay(id, day){ $('rPlan').value=id; $('rDay').value=day; loadReader(); $('rText').scrollIntoView({behavior:'smooth'}); }
 
 // ---------- chaves e casa
-const SECS=['groq_api_key','gemini_api_key','gemini_model','chat_model','stt_model','tuya_access_id','tuya_access_secret','tuya_host','smart_webhook_url'];
+const SECS=['groq_api_key','gemini_api_key','gemini_model','chat_model','stt_model','tuya_access_id','tuya_access_secret','tuya_host','smart_webhook_url','musica_url'];
 function fillSecrets(sv){ SECS.forEach(k=>{ const el=$('sec_'+k); if(!el||document.activeElement===el||el.dataset.dirty) return; const v=sv[k]||{}; if(el.type==='password'){ el.value=''; el.placeholder = v.set ? 'configurada ('+v.value+')' : 'não configurada'; } else el.value=v.value||''; }); }
 SECS.forEach(k=>{ const el=$('sec_'+k); if(el) el.oninput=()=>el.dataset.dirty='1'; });
 async function saveSecrets(){ const b={}; SECS.forEach(k=>{ const el=$('sec_'+k); if(el.dataset.dirty){ b[k]=el.value.trim(); delete el.dataset.dirty; } }); const d=await post('/api/secrets', b); if(d){ toast('Chaves salvas'); refresh(); } }

@@ -30,6 +30,8 @@ class Speaker {
 public:
   volatile int volume = DEFAULT_VOLUME_PCT;
   bool (*interrupt)() = nullptr;                // botao ou "Jarvis": interrompe a fala
+  void (*preempt)() = nullptr;                  // antes de qualquer som do Jarvis: para a musica (music.h)
+  volatile bool music = false;                  // o que esta no anel e musica do Spotify, nao fala
   StreamBufferHandle_t reference = nullptr;     // 16 kHz mono para o AEC (lido pelo Listener)
 
   void begin() {
@@ -60,6 +62,7 @@ public:
 
   // ---------------------------------------------------------------- sons sintetizados
   void tone(float hz, int ms, float pan = 0.0f, float amp = 0.30f) {
+    if (preempt) preempt();
     waitIdle(4000);
     setRate(SPK_SAMPLE_RATE);
     const int total = (int)rate * ms / 1000;
@@ -105,7 +108,16 @@ public:
     }
     return true;
   }
-  void startSpeech() { stopReq = false; speaking = true; }
+  void startSpeech() { if (preempt) preempt(); stopReq = false; speaking = true; }
+  /** Musica (tarefa do radio): poe no anel sem bloquear muito; nao conta no diagnostico da voz. */
+  void pushMusic(const uint8_t* d, size_t n) {
+    while (n > 0) {
+      size_t sent = xStreamBufferSend(mp3Ring, d, n, pdMS_TO_TICKS(100));
+      if (!sent) return;
+      pushed += sent; reportedBytes += sent; d += sent; n -= sent;
+    }
+  }
+  size_t buffered() const { return pushed - consumed; }
   /** Interrompe a fala (botao ou "Jarvis" durante a fala). */
   void stop() { stopReq = true; }
   bool stopped() const { return stopReq; }
@@ -117,16 +129,29 @@ public:
       delay(10);
     }
     speaking = false;
+    report();
     return !stopReq;
   }
   void flush() { flushReq = true; uint32_t t = millis(); while (flushReq && millis() - t < 600) delay(5); }
   bool isIdle() const { return consumed == pushed && !decoding; }
-  bool isSpeaking() const { return speaking || !isIdle(); }
+  bool isSpeaking() const { return speaking || (!isIdle() && !music); }
   void waitIdle(uint32_t ms) { uint32_t t = millis(); while (!isIdle() && millis() - t < ms) delay(5); }
 
   // chamado pela tarefa do decoder (callback do libhelix)
+  /** Diagnostico da voz: MP3 recebido x audio decodificado (mostra no Serial apos cada fala). */
+  void report() {
+    uint32_t mp3 = pushed - reportedBytes, pcm = pcmFrames;
+    if (!mp3 && !pcm) return;
+    Serial.printf("🔈 voz: %u KB de MP3 -> %u ms de áudio (%d Hz, %d canal, vol %d%%)%s\n", (unsigned)(mp3 / 1024),
+                  (unsigned)(rate ? pcm * 1000ULL / rate : 0), lastHz, lastCh, volume,
+                  mp3 && !pcm ? "  ❌ o decodificador MP3 não gerou áudio" : "");
+    reportedBytes = pushed; pcmFrames = 0;
+  }
+
   void onPcm(MP3FrameInfo& info, int16_t* in, size_t len) {
     if (flushReq) return;
+    lastHz = info.samprate; lastCh = info.nChans;
+    if (!music) pcmFrames += len / (info.nChans > 0 ? info.nChans : 1);
     if (info.samprate > 0 && (uint32_t)info.samprate != rate) setRate(info.samprate);
     const float g = volume / 100.0f;
     const int ch = info.nChans > 0 ? info.nChans : 1;
@@ -152,7 +177,9 @@ private:
   int16_t decBuf[FRAMES * 2];
   int16_t refBuf[FRAMES];
   float resamplePos = 0;
-  volatile uint32_t pushed = 0, consumed = 0;
+  volatile uint32_t pushed = 0, consumed = 0, pcmFrames = 0;
+  uint32_t reportedBytes = 0;
+  volatile int lastHz = 0, lastCh = 0;
   volatile bool decoding = false, flushReq = false, stopReq = false, speaking = false;
 
   void setRate(uint32_t r) {

@@ -21,3 +21,14 @@ external_server/*.tmp
 # Netlify / Node
 node_modules/
 .netlify/
+
+# Musicas e logs do servidor de musica (nunca vao para o GitHub)
+servidor-musica/musicas/
+servidor-musica/*.log
+*.m4a
+*.flac
+*.ogg
+*.opus
+servidor-musica/servidor-local.txt
+servidor-musica/oracle-tentar-criar.sh
+playlist-ICHTHUS.txt

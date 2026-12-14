@@ -17,6 +17,8 @@ int main() {
   check("Jarvis, que horas são agora?", LI_TIME);
   check("Você sabe que horas são?", LI_TIME);
   check("Me diz as horas, por favor.", LI_TIME);
+  check("Qual o horário?", LI_TIME);
+  check("Qual é o horário agora?", LI_TIME);
   check("Que horas são em Tóquio?", LI_NONE);
   check("Que dia é hoje?", LI_DATE);
   check("Qual é a data de hoje?", LI_DATE);

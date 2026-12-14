@@ -36,8 +36,10 @@
 #include "agenda.h"
 #include "local_intents.h"
 #include "voice_cache.h"
+#include "music.h"
 
 Speaker speaker;
+Radio radio;
 Listener mic;
 Netlify net;
 Groq groq;
@@ -116,6 +118,10 @@ void fillState(JsonObject st) {
 
 // o player para a fala se o botao for tocado ou se alguem disser "Jarvis"
 bool speechInterrupt() { return buttonInterrupt || mic.wakeDetected || mic.capturing(); }
+// a musica do Spotify so toca com o Jarvis livre (nem ouvindo, nem falando, nem ocupado)
+bool musicAllowed() { return !busy && !mic.capturing() && !mic.wakeDetected && !speaker.isSpeaking() && !Speaker::buttonPressed(); }
+void musicPreempt() { radio.hold(); }
+bool musicWasPlaying = false;                      // a musica tocava quando a conversa comecou
 
 // ---------------------------------------------------------------- acoes vindas do Netlify
 void sayParts(const String& id, int n);
@@ -312,19 +318,26 @@ bool runLocal(const LocalIntent& li, const String& said) {
 
 /** Conversa: o microfone ja esta gravando (palavra "Jarvis", botao ou continuacao). */
 void converse(const String& typed = "") {
+  musicWasPlaying = radio.recentlyPlaying();
   busy = true;
+  radio.hold();
   String text = typed;
   for (int i = 0; i < 4; ++i) {
     if (!text.length()) {
       led(LED_LISTEN);
-      groq.warm();                                   // abre o TLS enquanto voce fala (a fala fica no anel)
+      if (!groq.warm()) { net.close(); groq.warm(); } // abre o TLS enquanto voce fala; falhou = libera a RAM do TLS do Netlify e tenta de novo
       const uint32_t t0 = millis();
       text = groq.transcribe(mic, agenda.groqKey, agenda.sttModel);
       if (text == "#erro") { led(LED_ERROR); speaker.error(); break; }
       if (!text.length()) { speaker.noSpeech(); break; }
       Serial.printf("📝 Você (%u ms): %s\n", (unsigned)(millis() - t0), text.c_str());
     }
-    if (!text.startsWith("__") && runLocal(parseLocal(text.c_str()), text)) break;   // resolvido aqui mesmo
+    if (!text.startsWith("__")) {
+      LocalIntent li = parseLocal(text.c_str());
+      // "para" com a musica tocando = pausar o Spotify (na nuvem); senao a musica voltaria sozinha
+      if (li.kind == LI_STOP && musicWasPlaying) { text = "pausa"; li = LocalIntent(); }
+      if (li.kind != LI_NONE && runLocal(li, text)) break;   // resolvido aqui mesmo
+    }
     buttonInterrupt = false;
     mic.wakeDetected = false;
     bool ask = turn(text);
@@ -348,6 +361,7 @@ void converse(const String& typed = "") {
 // ---------------------------------------------------------------- eventos da agenda local
 void handleEvent(const Event& ev) {
   busy = true;
+  radio.hold();
   if (ev.kind == EV_ALARM) {
     Serial.printf("⏰ Alarme: %s\n", ev.text);
     led(LED_SPEAK);
@@ -428,6 +442,7 @@ void doSync() {
   JsonArray q = r["q"].as<JsonArray>();
   if (q.size()) {
     busy = true;
+    radio.hold();
     for (JsonObject a : q) { Serial.printf("🛰️ Painel: %s\n", (const char*)(a["t"] | "?")); runAction(a); }
     busy = false;
     nextSyncAt = millis() + 1500;
@@ -471,6 +486,9 @@ void setup() {
   speaker.begin();
   speaker.setVolume(prefs.getInt("vol", DEFAULT_VOLUME_PCT));
   speaker.interrupt = speechInterrupt;
+  speaker.preempt = musicPreempt;
+  radio.allowed = musicAllowed;
+  radio.enabled = prefs.getBool("music", true);
   agenda.begin(&prefs);
   cache.begin(prefs.getString("vv", ""));
   if (!cache.voiceVersion.length()) agenda.cfgVersion = 0;   // pede a config de novo para saber a voz atual
@@ -484,6 +502,7 @@ void setup() {
   configTzTime(NTP_TZ, "pool.ntp.org", "a.st1.ntp.br");
   net.begin();
   groq.begin();
+  radio.begin(&speaker);
   MDNS.begin(HOSTNAME_MDNS);
   ArduinoOTA.setHostname(HOSTNAME_MDNS);
   ArduinoOTA.setPassword(OTA_PASSWORD);
@@ -506,7 +525,22 @@ void loop() {
   if (Serial.available()) {
     String typed = Serial.readStringUntil('\n');
     typed.trim();
-    if (typed.length()) converse(typed); else { mic.startCapture(); speaker.wake(); }
+    if (typed == "/som") {                          // teste do alto-falante: esquerdo e depois direito
+      Serial.printf("🔊 Teste de som | volume %d%% | BCLK %d, LRC %d, DIN %d\n", speaker.volume, SPK_PIN_BCLK, SPK_PIN_WS, SPK_PIN_DOUT);
+      if (speaker.volume < 30) { speaker.setVolume(80); prefs.putInt("vol", 80); Serial.println("   volume estava baixo: agora 80%"); }
+      Serial.println("   esquerdo..."); speaker.playMode("left"); delay(300);
+      Serial.println("   direito...");  speaker.playMode("right"); delay(300);
+      Serial.println("   os dois...");  speaker.chime();
+    } else if (typed == "/voz") {                   // teste da voz (MP3 do Netlify), sem microfone
+      Serial.println("🗣️ Teste de voz...");
+      if (!speakText("Olá, eu sou o Jarvis. Teste de voz.")) Serial.println("   ❌ o Netlify não mandou o áudio");
+    } else if (typed == "/musica") {                // liga/desliga a musica do Spotify nos alto-falantes
+      radio.enabled = !radio.enabled;
+      prefs.putBool("music", radio.enabled);
+      if (!radio.enabled) radio.hold();
+      Serial.printf("🎵 Música do Spotify no Jarvis: %s%s\n", radio.enabled ? "LIGADA" : "DESLIGADA",
+                    radio.configured() ? "" : " (falta MUSIC_STREAM_URL em secrets_local.h)");
+    } else if (typed.length()) converse(typed); else { mic.startCapture(); speaker.wake(); }
   }
 
   if (mic.wakeDetected && !busy) {                  // "Jarvis"
