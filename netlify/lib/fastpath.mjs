@@ -28,7 +28,10 @@ export async function routeDirect(text, st = {}, ctx = {}) {
   let m;
 
   // ---------------------------------------------------------------- Spotify
-  if (/^(pausa|pause|pausar|para a musica|pare a musica|pausa a musica)$/.test(t)) return say((await spotify({ action: "pause" })).message);
+  // "pausa", "pausar a musica", "pode parar essa musica", "para de tocar", "desliga o som"... (antes so 6 frases exatas;
+  // o resto caia no Groq, que respondia sem pausar)
+  if (/^(?:(?:pode|voce pode|da|de) (?:uma )?)?(?:pausa|pause|pausar|pausei|para|pare|parar|interrompe|interromper)(?: (?:a|o|na|no|essa|esta|esse|este|nessa|nesta))?(?: (?:musica|som|playlist|faixa|cancao|louvor))?(?: (?:agora|ai|um pouco|pra mim|por enquanto))?$/.test(t)
+      || /^(?:para|pare|parar) de tocar\b|^(?:desliga|desligar|desliga ai)(?: a| o)? (?:musica|som)$/.test(t)) return say((await spotify({ action: "pause" })).message);
   if (/^(continua|continuar|retoma|retomar|volta a tocar|despausa|play)( a musica)?$/.test(t)) return say((await spotify({ action: "resume" })).message);
   if (/^(proxima|pula|pular|passa|avanca)( musica| faixa| essa)?$/.test(t)) return say((await spotify({ action: "next" })).message);
   if (/^(volta|voltar|anterior)( a)?( musica| faixa)?( anterior)?$/.test(t)) return say((await spotify({ action: "previous" })).message);

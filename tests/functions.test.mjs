@@ -312,3 +312,16 @@ test("site novo: sem senha o painel fica fechado e mostra o primeiro acesso; o t
     assert.equal(bad.status, 401);
   } finally { Object.assign(globalThis.__JARVIS_ENV__, saved); }
 });
+
+test("pausar musica: varias formas de falar viram pause (regra direta, sem IA)", async () => {
+  const { routeDirect } = await import("../netlify/lib/fastpath.mjs");
+  for (const f of ["Pausa.", "Jarvis, pausa a música.", "Pausar a música", "Pode pausar a música, por favor?", "Para a música.", "Pare essa música",
+                   "Para de tocar", "Desliga a música", "Pausa um pouco", "Dá uma pausa na música"]) {
+    const r = await routeDirect(f, {});
+    assert.ok(r && r.via === "regra", "não reconheceu: " + f);
+  }
+  for (const f of ["Para de falar comigo assim", "Desliga a luz da sala"]) {
+    const r = await routeDirect(f, {});
+    assert.ok(!r || !/paus/i.test(r.reply), "pausou sem querer: " + f);
+  }
+});
