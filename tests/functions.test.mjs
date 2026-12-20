@@ -304,8 +304,11 @@ test("site novo: sem senha o painel fica fechado e mostra o primeiro acesso; o t
     assert.equal((await api(new Request("https://x.test/api/provision"), {})).status, 401);
     const page = await (await api(new Request("https://x.test/login"), {})).text();
     assert.match(page, /PANEL_PASSWORD/); assert.match(page, /Primeiro acesso/);
+    assert.equal(await auth.deviceToken(), "");                       // sem senha: nenhum aparelho entra
+    assert.equal((await api(new Request("https://x.test/api/sync", { method: "POST", headers: { "X-Device-Token": "" }, body: "{}" }), {})).status, 401);
+    globalThis.__JARVIS_ENV__.PANEL_PASSWORD = "nova-senha";
     const t1 = await auth.deviceToken(), t2 = await auth.deviceToken();
-    assert.ok(t1.length >= 30); assert.equal(t1, t2);
+    assert.ok(t1.length >= 30); assert.equal(t1, t2);                   // sempre o mesmo, sem guardar nada
     const ok = await api(new Request("https://x.test/api/sync", { method: "POST", headers: { "X-Device-Token": t1, "Content-Type": "application/json" }, body: "{}" }), {});
     assert.notEqual(ok.status, 401);
     const bad = await api(new Request("https://x.test/api/sync", { method: "POST", headers: { "X-Device-Token": "errado" }, body: "{}" }), {});

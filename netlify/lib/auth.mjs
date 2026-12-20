@@ -1,7 +1,6 @@
-// Autenticacao leve: cookie do painel = HMAC(PANEL_PASSWORD); token do ESP32 = DEVICE_TOKEN ou um gerado sozinho
-// no primeiro uso (guardado no Blobs). O gravador do painel manda o token para o ESP32, ninguem precisa digitar.
-import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
-import { getJSON, setJSON } from "./store.mjs";
+// Autenticacao leve: cookie do painel = HMAC(PANEL_PASSWORD); token do ESP32 = DEVICE_TOKEN ou, sem ela, um HMAC da
+// PANEL_PASSWORD. O gravador do painel manda o token para o ESP32, ninguem precisa digitar.
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const env = (k) => process.env[k] || globalThis.__JARVIS_ENV__?.[k] || "";
 const safeEq = (a, b) => { a = Buffer.from(String(a)); b = Buffer.from(String(b)); return a.length === b.length && timingSafeEqual(a, b); };
@@ -14,16 +13,14 @@ export function getCookie(req, name) {
 // sem PANEL_PASSWORD o painel fica FECHADO (antes ficava aberto para qualquer um com o endereco)
 export const isPanel = (req) => !!env("PANEL_PASSWORD") && safeEq(getCookie(req, "jarvis"), cookieValue());
 
-let _tok = "";
-/** Token do ESP32: a variavel DEVICE_TOKEN, se existir; senao um aleatorio criado uma vez e guardado. */
+/** Token do ESP32: a variavel DEVICE_TOKEN, se existir; senao derivado da senha do painel. Calculado, nunca
+ *  guardado: todas as funcoes do site chegam ao mesmo valor (um token aleatorio guardado no Blobs podia sair
+ *  diferente em duas funcoes que o criassem ao mesmo tempo, e o ESP32 levava 401). Trocou a senha do painel?
+ *  Grave "So a configuracao" de novo pelo painel. "" = sem senha: nenhum aparelho entra. */
 export async function deviceToken() {
   if (env("DEVICE_TOKEN")) return env("DEVICE_TOKEN");
-  if (_tok) return _tok;
-  const saved = await getJSON("device_token", null);
-  if (saved?.v) return (_tok = saved.v);
-  _tok = randomBytes(24).toString("base64url");
-  await setJSON("device_token", { v: _tok, created: Date.now() });
-  return _tok;
+  if (!env("PANEL_PASSWORD")) return "";
+  return createHmac("sha256", env("PANEL_PASSWORD")).update("jarvis-device-v1").digest("base64url");
 }
 export async function isDevice(req) {
   const tok = await deviceToken();

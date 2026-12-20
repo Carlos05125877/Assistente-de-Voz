@@ -177,8 +177,9 @@ async function run(withFirmware) {
     if (p.status === 401) { location.href = "/login"; return; }
     const prov = await p.json();
     if (!prov.ok) throw new Error(prov.error || "o Netlify não mandou a configuração");
-    const cfg = { ws: ssid, wp: pass, nu: prov.url, dt: prov.token };
-    if (prov.music) cfg.mu = prov.music;
+    if (!prov.token) throw new Error("o site não tem senha do painel (PANEL_PASSWORD)");
+    // mu vai sempre: sem servidor de musicas neste site, apaga o de um site anterior
+    const cfg = { ws: ssid, wp: pass, nu: prov.url, dt: prov.token, mu: prov.music || "" };
     const ota = $("fwOta").value.trim();
     if (ota) cfg.op = ota;
     log("Escolha a porta do ESP32 na janela do navegador (ex.: “USB JTAG/serial debug unit” ou “ESP32”).");

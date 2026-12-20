@@ -6,7 +6,7 @@ import { splitForTts, zoned, isoDate } from "../lib/util.mjs";
 import { VOICES } from "../lib/tts.mjs";
 import { getWeather, getNews, getQuotes, wikiSummary, newsSpoken, quotesSpoken } from "../lib/info.mjs";
 import { spotify, spotifyCfg, spotifyExchange } from "../lib/spotify.mjs";
-import { musicaStream } from "../lib/musica.mjs";
+import { musicaStream, musicaCfg } from "../lib/musica.mjs";
 import { smartDevices, smartControl } from "../lib/tuya.mjs";
 import * as YV from "../lib/youversion.mjs";
 import * as A from "../lib/assistant.mjs";
@@ -41,8 +41,10 @@ async function deviceSync(req) {
     out.cfg = { v: cv, gk: sec.groq_api_key || process.env.GROQ_API_KEY || "", sm: sec.stt_model || "whisper-large-v3-turbo", rt: await A.routineSchedule(),
       we: !!s.wake_enabled, ws: !!s.wake_sensitive, bi: !!s.barge_in, fu: !!s.follow_up,
       vv: `${s.voice || ""}|${s.rate || ""}` };   // versao da voz: o ESP32 refaz as frases da flash quando muda
-    const mu = await musicaStream();                 // servidor de musicas: o ESP32 troca o stream sem regravar
-    if (mu) out.cfg.mu = mu;
+    // servidor de musicas: o ESP32 troca o stream sem regravar. Sem servidor configurado neste site, manda vazio:
+    // senao um Jarvis que veio de outro site continuaria tocando um stream que este site nao consegue pausar.
+    if (!(await musicaCfg())) out.cfg.mu = "";
+    else { const mu = await musicaStream(); if (mu) out.cfg.mu = mu; }
   }
   return json(out);
 }
