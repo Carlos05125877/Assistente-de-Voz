@@ -1,12 +1,12 @@
 #pragma once
 // ============================================================================
 // MUSICA — toca nos alto-falantes o stream MP3 do servidor de musica (servidor-musica/):
-//   app Spotify -> aparelho "JARVIS" (librespot na nuvem) -> Icecast -> este ESP32.
+//   jarvis-player.py (musicas do servidor) -> Icecast -> este ESP32.
 // - Uma tarefa no nucleo 0 le o stream HTTP e entrega o MP3 ao mesmo player da voz (speaker.h).
 // - Guarda so ~2 s de musica no anel: pausar no app para o som rapido.
 // - Qualquer som do Jarvis (bip, fala, alarme) chama hold(): a musica para na hora e
 //   volta sozinha uns segundos depois que o Jarvis fica livre.
-// - Sem musica tocando no Spotify o servidor nao manda nada: a conexao fica parada, sem custo.
+// - Player pausado/parado: o stream sai do ar (404) e o ESP32 tenta de novo a cada 3 s.
 // ============================================================================
 #include <Arduino.h>
 #include <WiFi.h>
@@ -27,7 +27,7 @@ public:
     spk = s;
     if (!parseUrl(MUSIC_STREAM_URL)) { Serial.println("🎵 Música: sem MUSIC_STREAM_URL em secrets_local.h"); return false; }
     xTaskCreatePinnedToCore(task, "radio", 6144, this, 2, nullptr, 0);
-    Serial.printf("🎵 Música: %s:%u (aparelho JARVIS no Spotify)\n", host.c_str(), port);
+    Serial.printf("🎵 Música: %s:%u (biblioteca do servidor)\n", host.c_str(), port);
     return true;
   }
   bool configured() const { return port != 0; }
@@ -73,7 +73,7 @@ private:
 
   /** Abre o stream e pula o cabecalho HTTP. false = sem musica no servidor agora. */
   bool open(WiFiClient& c) {
-    c.setTimeout(5);
+    c.setTimeout(5000);                           // core 3.x: milissegundos (5 = 5 ms e a resposta nunca chegava)
     if (!c.connect(host.c_str(), port, 4000)) return false;
     c.printf("GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: jarvis-esp32\r\nIcy-MetaData: 0\r\n\r\n", path.c_str(), host.c_str());
     String status = c.readStringUntil('\n');

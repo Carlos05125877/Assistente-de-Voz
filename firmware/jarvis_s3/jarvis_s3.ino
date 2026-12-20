@@ -37,6 +37,7 @@
 #include "local_intents.h"
 #include "voice_cache.h"
 #include "music.h"
+#include "tls_psram.h"
 
 Speaker speaker;
 Radio radio;
@@ -478,6 +479,7 @@ void connectWiFi() {
 }
 
 void setup() {
+  tlsUsePsram();                                   // antes de qualquer conexao segura
   Serial.begin(115200);
   pinMode(PIN_WAKE_BUTTON, INPUT_PULLUP);
   pinMode(PIN_EXTERNAL_BTN, INPUT_PULLUP);
