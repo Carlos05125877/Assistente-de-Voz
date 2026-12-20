@@ -9,9 +9,10 @@ param([switch]$UmaVez)
 
 $Pasta     = Join-Path $PSScriptRoot 'musicas'
 $Log       = Join-Path $PSScriptRoot 'sincronizar-musicas.log'
-$Chave     = Join-Path $env:USERPROFILE '.ssh\jarvis_oracle'
-# usuario@IP do servidor: fica em servidor-local.txt (fora do GitHub)
-$Servidor  = (Get-Content (Join-Path $PSScriptRoot 'servidor-local.txt') -TotalCount 1).Trim()
+# servidor-local.txt (fora do GitHub): 1a linha = usuario@IP do servidor; 2a linha (opcional) = arquivo da chave SSH
+$Local     = @(Get-Content (Join-Path $PSScriptRoot 'servidor-local.txt') -TotalCount 2)
+$Servidor  = $Local[0].Trim()
+$Chave     = if ($Local.Count -gt 1 -and $Local[1].Trim()) { $Local[1].Trim() } else { Join-Path $env:USERPROFILE '.ssh\jarvis_oracle' }
 $Remoto    = '/srv/jarvis-musicas'
 $Extensoes = '.mp3', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.wav'
 $Intervalo = 30

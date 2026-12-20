@@ -156,10 +156,10 @@ static bool volume(const Toks& t, LocalIntent& r) {
   static const char* const UP[] = {"aumenta", "aumente", "aumentar", "sobe", "suba", "subir", nullptr};
   static const char* const DOWN[] = {"abaixa", "abaixe", "abaixar", "diminui", "diminua", "diminuir", "baixa", "baixe", "desce", "desca", nullptr};
   static const char* const V[] = {"volume", "aumenta", "aumente", "aumentar", "sobe", "suba", "subir", "abaixa", "abaixe", "abaixar", "diminui", "diminua",
-                                  "diminuir", "baixa", "baixe", "desce", "desca", "o", "no", "em", "para", "pra", "pro", "por", "cento", "%", "um", "pouco",
+                                  "diminuir", "baixa", "baixe", "desce", "desca", "som", "musica", "da", "do", "a", "o", "no", "em", "para", "pra", "pro", "por", "cento", "%", "um", "pouco",
                                   "mais", "alto", "baixo", "coloca", "poe", "bota", "deixa", "muda", "ajusta", "maximo", "minimo", "fala", "fale",
                                   "e", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa", "cem", "dez", "quinze", nullptr};
-  static const char* const VW[] = {"volume", nullptr};
+  static const char* const VW[] = {"volume", "som", "musica", nullptr};   // "abaixa a musica", "aumenta o som"
   static const char* const MAIS[] = {"mais", nullptr};
   static const char* const MAX[] = {"maximo", nullptr};
   static const char* const MIN[] = {"minimo", nullptr};

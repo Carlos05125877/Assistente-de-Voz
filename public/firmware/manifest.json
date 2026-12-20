@@ -1,0 +1,37 @@
+{
+ "version": "6.1-s3",
+ "chip": "ESP32-S3",
+ "built": "2026-12-20",
+ "files": [
+  {
+   "file": "bootloader.bin",
+   "address": 0,
+   "size": 20224,
+   "md5": "a4de2d5fbc5ad1edf62043bf8d890222"
+  },
+  {
+   "file": "partitions.bin",
+   "address": 32768,
+   "size": 3072,
+   "md5": "4cae9e64ba99c705ef9d4efbc63848c0"
+  },
+  {
+   "file": "boot_app0.bin",
+   "address": 57344,
+   "size": 8192,
+   "md5": "e6327541e2dc394ca2c3b3280ac0f39f"
+  },
+  {
+   "file": "jarvis.bin",
+   "address": 65536,
+   "size": 1593696,
+   "md5": "10b11b7db79f03daec23cc0d17e40ff8"
+  },
+  {
+   "file": "srmodels.bin",
+   "address": 13697024,
+   "size": 582306,
+   "md5": "466ad273e19b0970c5a0be66e78009da"
+  }
+ ]
+}

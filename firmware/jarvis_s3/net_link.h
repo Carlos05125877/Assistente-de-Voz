@@ -26,11 +26,12 @@ struct Head {
 
 class Netlify {
 public:
-  String host;
+  String host, token;
   uint32_t lastUse = 0;
 
-  void begin() {
-    String u = NETLIFY_URL;
+  void begin(const String& url, const String& deviceToken) {
+    token = deviceToken;
+    String u = url;
     u = u.substring(u.indexOf("://") + 3);
     int slash = u.indexOf('/');
     host = slash >= 0 ? u.substring(0, slash) : u;
@@ -44,11 +45,11 @@ public:
       bool reused = c.connected() && millis() - lastUse < 50000;
       if (!reused) {
         c.stop();
-        c.setTimeout(20);
+        if (!host.length()) return false;          // sem configuracao (use o gravador do painel)
         if (!c.connect(host.c_str(), 443)) { Serial.println("❌ Netlify inacessivel"); return false; }
       }
       String h = String(method) + " " + path + " HTTP/1.1\r\nHost: " + host +
-                 "\r\nX-Device-Token: " + DEVICE_TOKEN + "\r\nUser-Agent: JarvisESP32/" JARVIS_FW_VERSION "\r\nConnection: keep-alive\r\n";
+                 "\r\nX-Device-Token: " + token + "\r\nUser-Agent: JarvisESP32/" JARVIS_FW_VERSION "\r\nConnection: keep-alive\r\n";
       if (ctype) h += String("Content-Type: ") + ctype + "\r\n";
       if (body) h += String("Content-Length: ") + (unsigned)body->length() + "\r\n";
       h += "\r\n";
@@ -191,7 +192,6 @@ public:
   bool warm() {
     if (c.connected() && millis() - lastUse < 40000) return true;
     c.stop();
-    c.setTimeout(20);
     bool ok = c.connect("api.groq.com", 443);
     lastUse = millis();
     return ok;

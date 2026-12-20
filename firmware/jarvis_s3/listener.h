@@ -24,6 +24,7 @@ public:
   volatile bool wakeEnabled = true;   // ouvir a palavra "Jarvis"
   volatile bool bargeIn = true;       // "Jarvis" interrompe enquanto ele fala
   volatile bool micMuted = false;     // modo privacidade (botao longo)
+  volatile bool strict = false;       // musica tocando: exige um "Jarvis" mais claro (WAKE_THRESHOLD_MUSIC)
   // eventos lidos pelo laco principal
   volatile bool wakeDetected = false;
   volatile uint32_t wakeCount = 0;
@@ -99,6 +100,7 @@ private:
   StreamBufferHandle_t capture = nullptr;
   volatile Mode mode = IDLE;
   volatile bool startReq = false, stopReq = false, speechSeen = false, ready = false;
+  bool strictOn = false;
   uint32_t capStart = 0, lastSpeech = 0;
 
   void beginCapture() {
@@ -162,6 +164,11 @@ private:
     for (;;) {
       afe_fetch_result_t* r = L->afe->fetch(L->data);
       if (!r || r->ret_value == ESP_FAIL) continue;
+      if (L->strict != L->strictOn) {                // limiar do WakeNet: mais alto com musica tocando
+        L->strictOn = L->strict;
+        if (L->strictOn) L->afe->set_wakenet_threshold(L->data, 1, WAKE_THRESHOLD_MUSIC);
+        else L->afe->reset_wakenet_threshold(L->data, 1);
+      }
       const uint32_t now = millis();
       if (L->stopReq) { L->stopReq = false; L->startReq = false; if (L->mode == CAPTURE) L->endCapture(); }
       if (L->mode == IDLE) {

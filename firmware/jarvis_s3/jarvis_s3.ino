@@ -38,7 +38,9 @@
 #include "voice_cache.h"
 #include "music.h"
 #include "tls_psram.h"
+#include "devcfg.h"
 
+DevCfg cfg;                                        // Wi-Fi, Netlify, token... (gravador do painel)
 Speaker speaker;
 Radio radio;
 Listener mic;
@@ -119,7 +121,7 @@ void fillState(JsonObject st) {
 
 // o player para a fala se o botao for tocado ou se alguem disser "Jarvis"
 bool speechInterrupt() { return buttonInterrupt || mic.wakeDetected || mic.capturing(); }
-// a musica do Spotify so toca com o Jarvis livre (nem ouvindo, nem falando, nem ocupado)
+// a musica so toca com o Jarvis livre (nem ouvindo, nem falando, nem ocupado)
 bool musicAllowed() { return !busy && !mic.capturing() && !mic.wakeDetected && !speaker.isSpeaking() && !Speaker::buttonPressed(); }
 void musicPreempt() { radio.hold(); }
 bool musicWasPlaying = false;                      // a musica tocava quando a conversa comecou
@@ -205,7 +207,7 @@ bool turn(const String& text) {
   Serial.printf("⚡ /api/turn HTTP %d em %u ms (%d partes, %s%s)\n", h.status, (unsigned)(millis() - t0), h.parts, h.via.c_str(), filler ? ", com 'Um momento'" : "");
   lastSyncOk = millis();
   runActionsHeader(h.actions);
-  if (h.status == 401) { Serial.println("❌ DEVICE_TOKEN recusado pelo Netlify"); speaker.error(); net.finish(); return false; }
+  if (h.status == 401) { Serial.println("❌ Token recusado pelo Netlify (painel > Firmware)"); speaker.error(); net.finish(); return false; }
   if (h.status == 204) { net.finish(); return false; }
   if (h.status != 200) { net.finish(); speaker.error(); return false; }
   led(LED_SPEAK);
@@ -317,6 +319,15 @@ bool runLocal(const LocalIntent& li, const String& said) {
   return true;
 }
 
+/** Frases que o Whisper inventa com ruido ou musica de fundo: nao viram comando. */
+static bool whisperNoise(String t) {
+  t.toLowerCase();
+  static const char* const BAD[] = {"amara.org", "legenda", "inscreva", "por assistir", "se inscreve", "ative o sininho",
+                                    "deixe seu like", "tchau tchau", "musica de fundo", "música de fundo", "[musica]", "[música]", nullptr};
+  for (int i = 0; BAD[i]; ++i) if (t.indexOf(BAD[i]) >= 0) return true;
+  return false;
+}
+
 /** Conversa: o microfone ja esta gravando (palavra "Jarvis", botao ou continuacao). */
 void converse(const String& typed = "") {
   musicWasPlaying = radio.recentlyPlaying();
@@ -332,10 +343,11 @@ void converse(const String& typed = "") {
       if (text == "#erro") { led(LED_ERROR); speaker.error(); break; }
       if (!text.length()) { speaker.noSpeech(); break; }
       Serial.printf("📝 Você (%u ms): %s\n", (unsigned)(millis() - t0), text.c_str());
+      if (whisperNoise(text)) { Serial.println("   (ruído/música, ignorado)"); speaker.noSpeech(); break; }
     }
     if (!text.startsWith("__")) {
       LocalIntent li = parseLocal(text.c_str());
-      // "para" com a musica tocando = pausar o Spotify (na nuvem); senao a musica voltaria sozinha
+      // "para" com a musica tocando = pausar o player (na nuvem); senao a musica voltaria sozinha
       if (li.kind == LI_STOP && musicWasPlaying) { text = "pausa"; li = LocalIntent(); }
       if (li.kind != LI_NONE && runLocal(li, text)) break;   // resolvido aqui mesmo
     }
@@ -402,6 +414,11 @@ void applyVoiceConfig(JsonObject cfg) {
     if (vv != prefs.getString("vv", "")) prefs.putString("vv", vv);
     cache.setVoice(vv);
   }
+  if (cfg.containsKey("mu")) {                       // servidor de musicas configurado no painel
+    String mu = cfg["mu"].as<String>();
+    if (mu != ::cfg.music) { ::cfg.music = mu; Preferences p; p.begin("cfg", false); p.putString("mu", mu); p.end(); }
+    radio.setUrl(mu);
+  }
   if (cfg.containsKey("ws") && cfg["ws"].as<bool>() != sensitiveWake) {
     prefs.putBool("ws", cfg["ws"].as<bool>());       // sensibilidade do WakeNet: vale no proximo boot
     restartRequested = true;
@@ -422,7 +439,7 @@ void doSync() {
     net.close();
     syncFails++;
     uint32_t wait = h.status == 401 ? 600 : min(60 * syncFails, 300);
-    if (h.status == 401) Serial.println("❌ DEVICE_TOKEN recusado pelo Netlify (confira secrets_local.h)");
+    if (h.status == 401) Serial.println("❌ Token recusado pelo Netlify: grave a configuração de novo pelo painel (aba Firmware)");
     nextSyncAt = millis() + wait * 1000UL;
     hot = false;
     return;
@@ -472,7 +489,8 @@ void connectWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME_MDNS);
   WiFi.setSleep(false);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  if (!cfg.ssid.length()) { Serial.println("📶 Sem Wi-Fi configurado: use o gravador do painel (aba Firmware)"); return; }
+  WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
   Serial.print("📶 WiFi");
   for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; ++i) { delay(250); Serial.print('.'); }
   Serial.printf("\n📶 %s  IP %s\n", WiFi.status() == WL_CONNECTED ? "conectado" : "FALHOU (seguindo offline)", WiFi.localIP().toString().c_str());
@@ -480,7 +498,9 @@ void connectWiFi() {
 
 void setup() {
   tlsUsePsram();                                   // antes de qualquer conexao segura
+  Serial.setRxBufferSize(2048);                    // a linha /config do gravador cabe inteira
   Serial.begin(115200);
+  cfg.load();
   pinMode(PIN_WAKE_BUTTON, INPUT_PULLUP);
   pinMode(PIN_EXTERNAL_BTN, INPUT_PULLUP);
   led(LED_THINK);
@@ -502,16 +522,17 @@ void setup() {
   if (!mic.begin(&speaker, sensitiveWake)) Serial.println("⚠️ Sem palavra de ativação: use o botão");
   connectWiFi();
   configTzTime(NTP_TZ, "pool.ntp.org", "a.st1.ntp.br");
-  net.begin();
+  net.begin(cfg.url, cfg.token);
   groq.begin();
-  radio.begin(&speaker);
+  radio.begin(&speaker, cfg.music);
   MDNS.begin(HOSTNAME_MDNS);
   ArduinoOTA.setHostname(HOSTNAME_MDNS);
-  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setPassword(cfg.ota.c_str());
   ArduinoOTA.begin();
   speaker.chime();
   ledIdle();
-  Serial.printf("✅ J.A.R.V.I.S. %s | %s | RAM %u KB + PSRAM %u KB livres\n", JARVIS_FW_VERSION, NETLIFY_URL,
+  if (!cfg.ready()) Serial.println("⚠️ CFG_NEED: falta Wi-Fi, endereço do Netlify ou token. Use o painel > Firmware > Gravar configuração");
+  Serial.printf("✅ J.A.R.V.I.S. %s | %s | RAM %u KB + PSRAM %u KB livres\n", JARVIS_FW_VERSION, cfg.url.c_str(),
                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
   Serial.println("👉 Diga \"Jarvis\" | botão: toque = falar, segurar 2 s = mudo | Serial: texto + ENTER");
 }
@@ -520,14 +541,22 @@ void loop() {
   ArduinoOTA.handle();
   if (WiFi.status() != WL_CONNECTED) {
     static uint32_t lastTry = 0;
-    if (millis() - lastTry > 15000) { lastTry = millis(); WiFi.reconnect(); ledIdle(); }
+    if (cfg.ssid.length() && millis() - lastTry > 15000) { lastTry = millis(); WiFi.reconnect(); ledIdle(); }
   }
   pollButton();
+  mic.strict = radio.recentlyPlaying();             // com musica, "Jarvis" precisa ser mais claro
 
   if (Serial.available()) {
     String typed = Serial.readStringUntil('\n');
     typed.trim();
-    if (typed == "/som") {                          // teste do alto-falante: esquerdo e depois direito
+    if (typed.startsWith("/config")) {             // gravador do painel: /config {json} | /config = mostrar
+      String j = typed.substring(7); j.trim();
+      if (!j.length()) cfg.print();
+      else if (cfg.apply(j.c_str())) { cfg.print(); Serial.println("CFG_OK"); Serial.flush(); delay(400); ESP.restart(); }
+      else Serial.println("CFG_ERR json inválido");
+    } else if (typed == "/info") {
+      Serial.printf("INFO fw=%s ip=%s wifi=%d\n", JARVIS_FW_VERSION, WiFi.localIP().toString().c_str(), WiFi.status() == WL_CONNECTED);
+    } else if (typed == "/som") {                          // teste do alto-falante: esquerdo e depois direito
       Serial.printf("🔊 Teste de som | volume %d%% | BCLK %d, LRC %d, DIN %d\n", speaker.volume, SPK_PIN_BCLK, SPK_PIN_WS, SPK_PIN_DOUT);
       if (speaker.volume < 30) { speaker.setVolume(80); prefs.putInt("vol", 80); Serial.println("   volume estava baixo: agora 80%"); }
       Serial.println("   esquerdo..."); speaker.playMode("left"); delay(300);
@@ -536,12 +565,12 @@ void loop() {
     } else if (typed == "/voz") {                   // teste da voz (MP3 do Netlify), sem microfone
       Serial.println("🗣️ Teste de voz...");
       if (!speakText("Olá, eu sou o Jarvis. Teste de voz.")) Serial.println("   ❌ o Netlify não mandou o áudio");
-    } else if (typed == "/musica") {                // liga/desliga a musica do Spotify nos alto-falantes
+    } else if (typed == "/musica") {                // liga/desliga a musica nos alto-falantes
       radio.enabled = !radio.enabled;
       prefs.putBool("music", radio.enabled);
       if (!radio.enabled) radio.hold();
-      Serial.printf("🎵 Música do Spotify no Jarvis: %s%s\n", radio.enabled ? "LIGADA" : "DESLIGADA",
-                    radio.configured() ? "" : " (falta MUSIC_STREAM_URL em secrets_local.h)");
+      Serial.printf("🎵 Música no Jarvis: %s%s\n", radio.enabled ? "LIGADA" : "DESLIGADA",
+                    radio.configured() ? "" : " (falta o servidor de músicas no painel)");
     } else if (typed.length()) converse(typed); else { mic.startCapture(); speaker.wake(); }
   }
 

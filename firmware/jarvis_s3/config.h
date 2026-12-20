@@ -7,9 +7,11 @@
 //   no Groq, player MP3 e COMANDOS LOCAIS (hora, data, volume, timer, alarme) com frases na flash.
 // No Netlify (sob demanda, plano free): regras diretas (musica, casa, clima, Biblia...), conversa
 //   no Groq (gpt-oss-20b), Gemini + ferramentas, voz neural (Edge TTS), YouVersion, Spotify, painel.
-// WiFi, URL e token: copie secrets_local.example.h para secrets_local.h.
+// WiFi, URL, token e musica: grave pelo GRAVADOR DO PAINEL (aba Firmware), que manda tudo pela USB
+// e guarda na memoria do aparelho (devcfg.h). Compilando na Arduino IDE, ainda da para usar o
+// secrets_local.h (copie o secrets_local.example.h). JARVIS_GENERIC = firmware sem segredos (o do painel).
 // ============================================================================
-#if __has_include("secrets_local.h")
+#if !defined(JARVIS_GENERIC) && __has_include("secrets_local.h")
 #include "secrets_local.h"
 #endif
 
@@ -31,9 +33,12 @@
 #ifndef OTA_PASSWORD
 #define OTA_PASSWORD "troque-esta-senha"
 #endif
+#ifndef MUSIC_STREAM_URL
+#define MUSIC_STREAM_URL ""                // o Netlify tambem manda pelo sync (servidor de musicas)
+#endif
 #define GROQ_STT_MODEL_DEFAULT "whisper-large-v3-turbo"
 #define HOSTNAME_MDNS        "jarvis"
-#define JARVIS_FW_VERSION    "6.0-s3"
+#define JARVIS_FW_VERSION    "6.1-s3"
 #define NTP_TZ               "<-03>3"   // Brasilia (GMT-3)
 
 // ==== Pinos (ESP32-S3-DevKitC-1). Evite 19/20 (USB), 26-37 (flash/PSRAM octal), 43/44 (UART0) ====
@@ -60,7 +65,9 @@
 #define END_SILENCE_MS       750        // fim da fala: 0,75 s de silencio (VAD do AFE). Corta voce? suba para 900
 #define FILLER_MS            1300       // a nuvem demorou mais que isso: o Jarvis diz "Um momento."
 #define NO_SPEECH_MS         5000       // desiste se ninguem falar em 5 s
-#define DEFAULT_VOLUME_PCT   80
+#define DEFAULT_VOLUME_PCT   70
+#define MUSIC_GAIN_PCT       100        // musica em relacao a voz (o servidor ja deixa as musicas na altura da voz)
+#define WAKE_THRESHOLD_MUSIC 0.80f      // com musica tocando, o "Jarvis" precisa ser mais claro (menos falso acionamento)
 
 // ==== Agenda local ====
 #define MAX_ALARMS           12

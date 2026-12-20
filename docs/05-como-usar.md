@@ -10,7 +10,7 @@ Estes pedidos o próprio ESP32 entende e responde na hora, com frases guardadas 
 | Pedido | Exemplos |
 |---|---|
 | Hora e data | “que horas são?”, “que dia é hoje?” |
-| Volume | “aumenta o volume”, “volume 60”, “fala mais alto” |
+| Volume | “aumenta o volume”, “abaixa a música”, “volume 60”, “fala mais alto” |
 | Timer | “timer de 5 minutos”, “timer de 10 minutos para o arroz”, “cancela o timer” |
 | Alarme | “me acorda às 7”, “alarme às 6 e meia todo dia”, “apaga todos os alarmes” |
 | Outros | “desliga o microfone”, “para”, “obrigado” |
@@ -25,7 +25,7 @@ Estes pedidos o próprio ESP32 entende e responde na hora, com frases guardadas 
 | Conversa | “Jarvis, explica como funciona um buraco negro” |
 | Bíblia | “leia meu plano de hoje”, “avance para o próximo dia”, “liste meus planos”, “leia Salmos 23” |
 | Briefing | “me dá o briefing” (clima, alarmes, lembretes, aniversários e devocional) |
-| Spotify | “toca Coldplay”, “pausa”, “próxima”, “volume do Spotify em 40” |
+| Música | “toca Sublime”, “toca tudo”, “pausa”, “próxima”, “abaixa a música” ([servidor próprio](07-musicas.md)) |
 | Casa | “liga a luz da sala”, “fita LED em azul” |
 | Alarmes e timers | “alarme às 6 e meia”, “timer de 10 minutos” |
 | Lembretes | “me lembra amanhã às 9 de pagar a conta”, “daqui a 20 minutos tirar o bolo” |

@@ -7,6 +7,8 @@ e recebe comandos do Netlify em http://IP:8001/cmd?action=...  (assinados com HM
   arquivo -> ffmpeg (decodifica, PCM) -> ffmpeg (MP3 128k, ritmo real) -> Icecast :8000
 O codificador fica ligado entre uma musica e outra (o ESP32 nao perde a conexao).
 Pausado = codificador desligado: o mount some e o ESP32 para de tocar.
+Altura: cada musica e medida uma vez (EBU R128) e tocada em TARGET_LUFS, a mesma altura da voz do
+Jarvis (Edge TTS ~ -20 LUFS). Sem isso a musica voltava 6 a 13 dB mais alta depois de cada fala.
 
 So usa a biblioteca padrao do Python e o ffmpeg do apt.
 """
@@ -31,6 +33,10 @@ PORT = int(os.environ.get("PLAYER_PORT", "8001"))
 EXT = {".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm"}
 BYTES_PER_SEC = 44100 * 2 * 2
 CHUNK = 16384
+STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/jarvis-player")
+GAINS_FILE = os.path.join(STATE, "ganhos.json")
+TARGET_LUFS = float(os.environ.get("TARGET_LUFS", "-21"))
+DEFAULT_GAIN = -8.0          # ainda nao medida: musica comercial fica em -10 a -14 LUFS
 
 JUNK = re.compile(r"\b(ao vivo|clipe oficial|video oficial|official (music )?video|lyric video|lyrics|audio oficial|"
                   r"videoclipe|clipe|oficial|official|live|hd|4k)\b", re.I)
@@ -85,6 +91,62 @@ def search(q, lib, many=False):
     return good[:1] or [t for s, t in scored[:1] if s >= 0.45]
 
 
+class Loudness:
+    """Ganho (dB) de cada arquivo para tocar em TARGET_LUFS. Mede em segundo plano, com prioridade baixa."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        try:
+            with open(GAINS_FILE, encoding="utf-8") as f:
+                self.gains = json.load(f)
+        except Exception:
+            self.gains = {}
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def gain(self, fn):
+        try:
+            size = os.path.getsize(os.path.join(LIB, fn))
+        except OSError:
+            return DEFAULT_GAIN
+        with self.lock:
+            g = self.gains.get(fn)
+        return g["gain"] if g and g.get("size") == size else DEFAULT_GAIN
+
+    def measure(self, fn):
+        out = subprocess.run(["nice", "-n", "19", "ffmpeg", "-hide_banner", "-nostats", "-t", "240", "-i", os.path.join(LIB, fn),
+                              "-vn", "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True, timeout=600).stderr
+        m = re.findall(r"I:\s+(-?[\d.]+) LUFS", out)
+        return float(m[-1]) if m else None
+
+    def loop(self):
+        while True:
+            for t in library():
+                fn = t["file"]
+                try:
+                    size = os.path.getsize(os.path.join(LIB, fn))
+                    with self.lock:
+                        g = self.gains.get(fn)
+                    if g and g.get("size") == size:
+                        continue
+                    lufs = self.measure(fn)
+                    if lufs is None or lufs < -70:
+                        continue
+                    gain = round(max(-20.0, min(6.0, TARGET_LUFS - lufs)), 1)
+                    with self.lock:
+                        self.gains[fn] = {"size": size, "lufs": lufs, "gain": gain}
+                        os.makedirs(STATE, exist_ok=True)
+                        with open(GAINS_FILE + ".tmp", "w", encoding="utf-8") as f:
+                            json.dump(self.gains, f, ensure_ascii=False)
+                        os.replace(GAINS_FILE + ".tmp", GAINS_FILE)
+                    print(f"altura: {fn} {lufs} LUFS -> {gain:+} dB", flush=True)
+                except Exception as e:
+                    print("erro ao medir", fn, e, flush=True)
+            time.sleep(60)
+
+
+LOUD = Loudness()
+
+
 class Player:
     def __init__(self):
         self.lock = threading.Condition()
@@ -123,9 +185,12 @@ class Player:
     def _open_dec(self):
         t = self.queue[self.idx]
         print(f"tocando: {t['file']}", flush=True)
+        g = LOUD.gain(t["file"])
+        # volume na altura da voz + limitador em -1 dBFS (as faixas tem picos acima de 0 e estouravam)
+        af = f"volume={g}dB,alimiter=limit=0.89:level=0"
         self.dec = subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", os.path.join(LIB, t["file"]), "-vn",
-             "-f", "s16le", "-ar", "44100", "-ac", "2", "pipe:1"],
+             "-af", af, "-f", "s16le", "-ar", "44100", "-ac", "2", "pipe:1"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         self.pos = 0
 
@@ -193,7 +258,7 @@ class Player:
         lib = library()
         with self.lock:
             if action == "status":
-                return self.info(library=len(lib))
+                return self.info(library=len(lib), mount=os.environ["MOUNT"])
             if action == "list":
                 return self.info(library=len(lib), titles=[t["title"] for t in lib])
             if action == "pause":

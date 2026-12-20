@@ -1,14 +1,15 @@
 // Biblioteca de musicas propria (servidor Oracle, servidor-musica/jarvis-player.py).
-// Os comandos vao assinados com HMAC; a chave sai do DEVICE_TOKEN, entao nao ha segredo novo para guardar.
+// Os comandos vao assinados com HMAC; a chave sai do token do ESP32 (auth.deviceToken), entao nao ha segredo novo.
 // Endereco: segredo "musica_url" no painel (ex.: http://IP:8001) ou variavel MUSICA_URL.
 import { createHmac } from "node:crypto";
 import { getJSON } from "./store.mjs";
 import { fetchJSON } from "./util.mjs";
+import { deviceToken } from "./auth.mjs";
 
 export async function musicaCfg() {
   const sec = await getJSON("secrets", {});
   const url = String(sec.musica_url || process.env.MUSICA_URL || "").trim().replace(/\/+$/, "");
-  const dev = process.env.DEVICE_TOKEN || "";
+  const dev = await deviceToken();
   if (!/^https?:\/\//.test(url) || !dev) return null;
   return { url, key: createHmac("sha256", dev).update("jarvis-musica-v1").digest() };
 }
@@ -19,6 +20,16 @@ async function call(cfg, params) {
   const sig = createHmac("sha256", cfg.key).update(`${ts}\n${path}`).digest("hex");
   const r = await fetchJSON(cfg.url + path, { headers: { "X-Ts": ts, "X-Sig": sig } }, 7000);
   return r.status === 200 && r.json ? r.json : null;
+}
+
+/** Endereco do stream que o ESP32 toca (o player informa o codigo do mount). "" = sem servidor. */
+export async function musicaStream() {
+  const cfg = await musicaCfg();
+  if (!cfg) return "";
+  try {
+    const r = await call(cfg, { action: "status" });
+    return r?.mount ? `http://${new URL(cfg.url).hostname}:8000/${r.mount}.mp3` : "";
+  } catch { return ""; }
 }
 
 // "toca a playlist", "toca tudo", "toca a Ichthus"... = biblioteca inteira, embaralhada

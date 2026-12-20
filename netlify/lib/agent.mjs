@@ -8,6 +8,7 @@ import { weatherSpoken, newsSpoken, quotesSpoken, wikiSummary } from "./info.mjs
 import * as A from "./assistant.mjs";
 import { alarmsOf, timersOf, remindersOf } from "./device.mjs";
 import { routeDirect, needsTools, groqChat } from "./fastpath.mjs";
+import { musicaCfg } from "./musica.mjs";
 
 export const DEFAULT_SETTINGS = { user_name: "", voice: "pt-BR-AntonioNeural", rate: "+0%", city: "São Paulo", latitude: "-23.5505", longitude: "-46.6333",
   briefing_weather: true, briefing_alarms: true, briefing_reminders: true, briefing_dates: true, briefing_plan: true, briefing_plan_full: true,
@@ -26,7 +27,8 @@ export const TOOLS = [
   { name: "jarvis_system", description: "Alarmes despertadores, timers, notas rapidas, clima, volume dos alto-falantes, desligar o microfone (privacidade), status e briefing do dia.",
     parameters: { type: "OBJECT", required: ["action"], properties: {
       action: S("set_alarm, list_alarms, remove_alarm, clear_alarms, set_timer, list_timers, cancel_timers, add_note, get_notes, clear_notes, get_weather, set_speaker_volume, mute_microphone, system_status, morning_briefing"),
-      alarm_hour: I("0-23"), alarm_minute: I("0-59"), alarm_repeat_daily: { type: "BOOLEAN", description: "Todo dia" }, timer_seconds: I("Duracao"), label: S("Rotulo ou texto da nota"), volume: I("0 a 100") } } },
+      alarm_hour: I("0-23"), alarm_minute: I("0-59"), alarm_repeat_daily: { type: "BOOLEAN", description: "Todo dia" }, timer_seconds: I("Duracao"), label: S("Rotulo ou texto da nota"),
+      volume: I("0 a 100, so se a pessoa disse um numero"), volume_change: S("up ou down, quando pediu mais alto/mais baixo sem numero") } } },
   { name: "assistant_tools", description: "Lembretes com data/hora, listas (compras, tarefas...), noticias, cotacoes, Wikipedia, rotinas e aniversarios/datas especiais.",
     parameters: { type: "OBJECT", required: ["action"], properties: {
       action: S("reminder_add, reminder_list, reminder_remove, list_add, list_read, list_remove, list_clear, news, quotes, wiki, routine_run, routine_list, date_add, date_countdown"),
@@ -43,7 +45,11 @@ export async function execTool(name, a = {}, ctx = {}) {
   const st = ctx.st || {};
   const act = String(a.action || "");
   const R = (spoken, actions = []) => ({ spoken, actions });
-  if (name === "spotify_control") return R((await spotify({ action: act || "now_playing", q: a.query, type: a.search_type, volume: a.volume })).message);
+  if (name === "spotify_control") {
+    // com a biblioteca propria, o volume da musica e o volume do proprio Jarvis
+    if (act === "volume" && (await musicaCfg())) return execTool("jarvis_system", { action: "set_speaker_volume", volume: a.volume, volume_change: a.volume_change }, ctx);
+    return R((await spotify({ action: act || "now_playing", q: a.query, type: a.search_type, volume: a.volume })).message);
+  }
   if (name === "bible_app") return R((await bible({ action: act || "read_plan_day", ref: a.reference, plan: a.theme, day: a.plan_day })).spoken);
   if (name === "smart_home") return R(await smartControl(a.device_name, a.state, a.brightness ?? -1, a.color));
   if (name === "assistant_tools") {
@@ -90,7 +96,15 @@ export async function execTool(name, a = {}, ctx = {}) {
       case "get_notes": return R((await A.listRead("notas")).spoken);
       case "clear_notes": return R((await A.listClear("notas")).spoken);
       case "get_weather": return R(await weatherSpoken());
-      case "set_speaker_volume": { const v = Math.max(0, Math.min(100, +a.volume || 70)); return R(`Volume em ${v} por cento.`, [{ t: "vol", v }]); }
+      case "set_speaker_volume": {
+        // sem numero: sobe/desce 15 a partir do volume atual (antes caia em 70 e "abaixa" podia AUMENTAR)
+        const cur = Number.isFinite(+st.vol) ? +st.vol : 70;
+        let v = Number.isFinite(+a.volume) && a.volume !== "" && a.volume != null ? +a.volume
+          : a.volume_change === "down" ? cur - 15 : a.volume_change === "up" ? cur + 15 : NaN;
+        if (!Number.isFinite(v)) return R(`O volume está em ${cur} por cento.`);
+        v = Math.max(5, Math.min(100, Math.round(v / 5) * 5));
+        return R(`Volume em ${v} por cento.`, [{ t: "vol", v }]);
+      }
       case "mute_microphone": return R("Microfone desligado. Para religar, segure o botão por 2 segundos ou use o painel.", [{ t: "mic", on: false }]);
       case "system_status": return R(`Memória livre ${st.heap ?? "?"} kilobytes mais ${Math.round((st.psram || 0) / 1024)} megabytes de PSRAM, WiFi ${st.rssi ?? "?"} dBm, ligado há ${Math.floor((st.up || 0) / 60)} minutos. ${alarmsSpoken(st)}`);
       case "morning_briefing": return R(await briefing(st));

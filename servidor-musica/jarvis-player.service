@@ -12,12 +12,13 @@ EnvironmentFile=/etc/jarvis-player.env
 ExecStart=/usr/bin/python3 -u /usr/local/bin/jarvis-player.py
 Restart=always
 RestartSec=3
-# isolamento: so le a pasta de musicas, nao escreve em lugar nenhum
+# isolamento: so le a pasta de musicas e so escreve em /var/lib/jarvis-player (alturas medidas)
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadOnlyPaths=/srv/jarvis-musicas
+StateDirectory=jarvis-player
 MemoryMax=300M
 
 [Install]

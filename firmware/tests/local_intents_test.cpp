@@ -28,6 +28,11 @@ int main() {
   check("Abaixa o volume um pouco.", LI_VOL_DOWN);
   check("Fala mais alto.", LI_VOL_UP);
   check("Volume 60.", LI_VOL_SET, 60);
+  check("Abaixa a música.", LI_VOL_DOWN);
+  check("Aumenta o som.", LI_VOL_UP);
+  check("Abaixa um pouco o volume da música.", LI_VOL_DOWN);
+  check("Toca a música Sublime.", LI_NONE);
+  check("Para a música.", LI_NONE);
   check("Volume em 35%.", LI_VOL_SET, 35);
   check("Coloca o volume em sete.", LI_VOL_SET, 70);
   check("Volume no máximo.", LI_VOL_SET, 100);

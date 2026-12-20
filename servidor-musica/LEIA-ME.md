@@ -1,4 +1,9 @@
-# Servidor de música do J.A.R.V.I.S. (Spotify tocando nos alto-falantes)
+# Servidor de música do J.A.R.V.I.S.
+
+> **Para montar o seu, siga o guia [docs/07-musicas.md](../docs/07-musicas.md)** (biblioteca própria, `instalar-biblioteca.sh`).
+> O resto deste arquivo é o histórico da versão com Spotify (librespot), que o Spotify bloqueou.
+
+## Versão antiga: Spotify tocando nos alto-falantes
 
 ```
 App Spotify → aparelho "JARVIS" (librespot, na Oracle) → ffmpeg (MP3) → Icecast :8000 → ESP32-S3

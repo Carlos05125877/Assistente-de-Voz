@@ -12,9 +12,6 @@
 #include <WiFi.h>
 #include "speaker.h"
 
-#ifndef MUSIC_STREAM_URL
-#define MUSIC_STREAM_URL ""            // defina em secrets_local.h: "http://IP:8000/codigo.mp3"
-#endif
 #define MUSIC_BUFFER_BYTES   (32 * 1024)   // ~2 s de MP3 128 kbps
 #define MUSIC_RESUME_MS      2500          // espera depois do Jarvis ficar livre para voltar a tocar
 
@@ -23,12 +20,21 @@ public:
   volatile bool enabled = true;
   bool (*allowed)() = nullptr;          // false enquanto o Jarvis escuta / fala / esta ocupado
 
-  bool begin(Speaker* s) {
+  /** Inicia a tarefa. A URL pode chegar depois (gravador do painel ou sync do Netlify). */
+  void begin(Speaker* s, const String& url) {
     spk = s;
-    if (!parseUrl(MUSIC_STREAM_URL)) { Serial.println("🎵 Música: sem MUSIC_STREAM_URL em secrets_local.h"); return false; }
+    setUrl(url);
     xTaskCreatePinnedToCore(task, "radio", 6144, this, 2, nullptr, 0);
-    Serial.printf("🎵 Música: %s:%u (biblioteca do servidor)\n", host.c_str(), port);
-    return true;
+  }
+  /** Troca o endereco do stream (vazio = sem musica). */
+  void setUrl(const String& url) {
+    if (url == current) return;
+    current = url;
+    uint16_t old = port;
+    port = 0;                                      // a tarefa larga a conexao atual
+    if (old) { uint32_t t = millis(); while (state != OFF && millis() - t < 800) delay(10); }
+    if (parseUrl(url.c_str())) Serial.printf("🎵 Música: %s:%u (biblioteca do servidor)\n", host.c_str(), port);
+    else if (url.length()) Serial.println("🎵 Música: endereço inválido");
   }
   bool configured() const { return port != 0; }
   bool playing() const { return state == PLAYING; }
@@ -47,13 +53,14 @@ public:
 private:
   enum State { OFF, CONNECTING, PLAYING };
   Speaker* spk = nullptr;
-  String host, path;
+  String host, path, current;
   uint16_t port = 0;
   volatile State state = OFF;
   volatile uint32_t holdUntil = 0, lastAudioAt = 0;
 
   bool parseUrl(const char* url) {
     String u = url;
+    uint16_t pt;
     if (!u.startsWith("http://")) return false;
     u = u.substring(7);
     int slash = u.indexOf('/');
@@ -62,13 +69,15 @@ private:
     String hp = u.substring(0, slash);
     int colon = hp.indexOf(':');
     host = colon < 0 ? hp : hp.substring(0, colon);
-    port = colon < 0 ? 80 : hp.substring(colon + 1).toInt();
-    return host.length() && port;
+    pt = colon < 0 ? 80 : hp.substring(colon + 1).toInt();
+    if (!host.length() || !pt) return false;
+    port = pt;                                     // por ultimo: a tarefa so usa host/path com porta valida
+    return true;
   }
 
   bool mayPlay() {
     if (allowed && !allowed()) holdUntil = millis() + MUSIC_RESUME_MS;   // conta a espera a partir de quando o Jarvis fica livre
-    return enabled && WiFi.status() == WL_CONNECTED && (int32_t)(millis() - holdUntil) >= 0;
+    return enabled && port && WiFi.status() == WL_CONNECTED && (int32_t)(millis() - holdUntil) >= 0;
   }
 
   /** Abre o stream e pula o cabecalho HTTP. false = sem musica no servidor agora. */

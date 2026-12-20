@@ -271,3 +271,44 @@ test("Spotify: lista as playlists da conta e 'toca minha playlist' usa a da pess
   assert.equal(p.ok, true);
   assert.deepEqual(spotifyPlays, [{ context_uri: "spotify:playlist:def" }]);
 });
+
+test("volume pela nuvem: sem numero sobe/desce a partir do atual (nunca pula para 70)", async () => {
+  const { execTool } = await import("../netlify/lib/agent.mjs");
+  const down = await execTool("jarvis_system", { action: "set_speaker_volume", volume_change: "down" }, { st: { vol: 50 } });
+  assert.deepEqual(down.actions, [{ t: "vol", v: 35 }]);
+  const up = await execTool("jarvis_system", { action: "set_speaker_volume", volume_change: "up" }, { st: { vol: 90 } });
+  assert.deepEqual(up.actions, [{ t: "vol", v: 100 }]);
+  const set = await execTool("jarvis_system", { action: "set_speaker_volume", volume: 42 }, { st: { vol: 90 } });
+  assert.deepEqual(set.actions, [{ t: "vol", v: 40 }]);
+  const none = await execTool("jarvis_system", { action: "set_speaker_volume" }, { st: { vol: 60 } });
+  assert.deepEqual(none.actions, []);
+});
+
+test("/api/provision: so com login do painel, devolve endereco e token para o gravador", async () => {
+  const { default: api } = await import("../netlify/functions/api.mjs");
+  const anon = await api(new Request("https://x.test/api/provision"), {});
+  assert.equal(anon.status, 401);
+  const { loginCookie } = await import("../netlify/lib/auth.mjs");
+  const r = await api(new Request("https://x.test/api/provision", { headers: { cookie: loginCookie().split(";")[0] } }), {});
+  const j = await r.json();
+  assert.equal(j.ok, true); assert.equal(j.url, "https://x.test"); assert.equal(j.token, "tok123");
+});
+
+test("site novo: sem senha o painel fica fechado e mostra o primeiro acesso; o token do ESP32 nasce sozinho", async () => {
+  const { default: api } = await import("../netlify/functions/api.mjs");
+  const auth = await import("../netlify/lib/auth.mjs");
+  const saved = { ...globalThis.__JARVIS_ENV__ };
+  try {
+    delete globalThis.__JARVIS_ENV__.PANEL_PASSWORD; delete globalThis.__JARVIS_ENV__.DEVICE_TOKEN;
+    assert.equal((await api(new Request("https://x.test/api/state"), {})).status, 401);
+    assert.equal((await api(new Request("https://x.test/api/provision"), {})).status, 401);
+    const page = await (await api(new Request("https://x.test/login"), {})).text();
+    assert.match(page, /PANEL_PASSWORD/); assert.match(page, /Primeiro acesso/);
+    const t1 = await auth.deviceToken(), t2 = await auth.deviceToken();
+    assert.ok(t1.length >= 30); assert.equal(t1, t2);
+    const ok = await api(new Request("https://x.test/api/sync", { method: "POST", headers: { "X-Device-Token": t1, "Content-Type": "application/json" }, body: "{}" }), {});
+    assert.notEqual(ok.status, 401);
+    const bad = await api(new Request("https://x.test/api/sync", { method: "POST", headers: { "X-Device-Token": "errado" }, body: "{}" }), {});
+    assert.equal(bad.status, 401);
+  } finally { Object.assign(globalThis.__JARVIS_ENV__, saved); }
+});

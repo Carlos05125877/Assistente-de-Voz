@@ -31,7 +31,7 @@ public:
   volatile int volume = DEFAULT_VOLUME_PCT;
   bool (*interrupt)() = nullptr;                // botao ou "Jarvis": interrompe a fala
   void (*preempt)() = nullptr;                  // antes de qualquer som do Jarvis: para a musica (music.h)
-  volatile bool music = false;                  // o que esta no anel e musica do Spotify, nao fala
+  volatile bool music = false;                  // o que esta no anel e musica (music.h), nao fala
   StreamBufferHandle_t reference = nullptr;     // 16 kHz mono para o AEC (lido pelo Listener)
 
   void begin() {
@@ -153,7 +153,7 @@ public:
     lastHz = info.samprate; lastCh = info.nChans;
     if (!music) pcmFrames += len / (info.nChans > 0 ? info.nChans : 1);
     if (info.samprate > 0 && (uint32_t)info.samprate != rate) setRate(info.samprate);
-    const float g = volume / 100.0f;
+    const float g = volume / 100.0f * (music ? MUSIC_GAIN_PCT / 100.0f : 1.0f);
     const int ch = info.nChans > 0 ? info.nChans : 1;
     const size_t frames = len / ch;
     int n = 0;

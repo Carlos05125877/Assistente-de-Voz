@@ -9,6 +9,11 @@
   node_bundler = "esbuild"
   external_node_modules = ["msedge-tts"]
 
+# Botao "Deploy to Netlify": o Netlify pede estes valores na hora de criar o site.
+# So a senha do painel e obrigatoria: o token do ESP32 e criado sozinho, e as chaves de IA vao no painel.
+[template.environment]
+  PANEL_PASSWORD = "Senha para entrar no painel do Jarvis (crie uma senha forte)"
+
 [build.environment]
   NODE_VERSION = "22"
 

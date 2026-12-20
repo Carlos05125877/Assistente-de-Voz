@@ -60,7 +60,7 @@
   .tag.on{border-color:var(--cyan);color:var(--cyan)}
   .log{background:#04080f;border:1px solid var(--line);border-radius:9px;padding:10px;font-family:var(--mono);font-size:12px;max-height:420px;overflow:auto;white-space:pre-wrap}
   .log .e{padding:2px 0;border-bottom:1px dashed #0f1c2e}
-  .log .warn{color:var(--amber)} .log .error{color:var(--red)}
+  .log .warn{color:var(--amber)} .log .error{color:var(--red)} .log .ok{color:var(--green)} .log .muted{color:var(--mute)}
   .reader{background:#070d18;border:1px solid var(--line);border-radius:9px;padding:14px;max-height:520px;overflow:auto;line-height:1.6;font-size:15px}
   .reader h4{margin:14px 0 4px;color:var(--cyan);font-size:13px;letter-spacing:.5px}
   .chat{max-height:380px;overflow:auto}
@@ -96,6 +96,7 @@
     <button data-tab="assist"><span class="ico">✦</span>Assistente</button>
     <button data-tab="alarms"><span class="ico">⏰</span>Alarmes & notas</button>
     <button data-tab="system"><span class="ico">⚙</span>Sistema</button>
+    <button data-tab="firmware"><span class="ico">⇪</span>Firmware</button>
   </nav>
   <main>
     <div class="top">
@@ -109,6 +110,11 @@
 
     <!-- ================= VISAO GERAL ================= -->
     <section id="home" class="on">
+      <div class="card" id="setupCard" style="display:none;margin-bottom:14px;border-color:#29496f">
+        <h3>Primeiros passos <span class="r"><button class="btn sm" onclick="localStorage.setItem('jarvisSetupHide','1');$('setupCard').style.display='none'">Esconder</button></span></h3>
+        <ol class="list" id="setupList" style="list-style:none;padding:0;margin:0"></ol>
+        <div class="hint">Passo a passo completo no <a href="https://github.com/Carlos05125877/Assistente-de-Voz#passo-a-passo" target="_blank" rel="noopener">guia do projeto</a>.</div>
+      </div>
       <div class="grid">
         <div class="card">
           <h3>ESP32 <span class="r small" id="hEspSeen"></span></h3>
@@ -488,7 +494,12 @@ som"></textarea>
           <div class="row"><span class="small muted" style="width:130px">Tuya Secret</span><input class="grow" type="password" id="sec_tuya_access_secret"></div>
           <div class="row"><span class="small muted" style="width:130px">Tuya host</span><input class="grow" id="sec_tuya_host" placeholder="openapi.tuyaus.com"></div>
           <div class="row"><span class="small muted" style="width:130px">Webhook casa</span><input class="grow" id="sec_smart_webhook_url" placeholder="opcional (Home Assistant etc.)"></div>
-          <div class="row"><span class="small muted" style="width:130px">Servidor de músicas</span><input class="grow" id="sec_musica_url" placeholder="http://IP:8001 (player da Oracle; vazio = Spotify)"></div>
+          <div class="row"><span class="small muted" style="width:130px">Servidor de músicas</span><input class="grow" id="sec_musica_url" placeholder="opcional: http://IP:8001 (seu servidor de músicas; vazio = Spotify)"></div>
+          <details style="margin-top:8px"><summary class="small muted">Comando de instalação do servidor de músicas</summary>
+            <div class="hint">No servidor (Ubuntu), dentro da pasta <code>servidor-musica</code> do projeto, rode:</div>
+            <div class="log" id="musicCmd" style="margin-top:6px;user-select:all">clique em “Mostrar”</div>
+            <div class="row"><button class="btn sm" onclick="showMusicCmd()">Mostrar</button><span class="small muted">É uma chave sua: não poste em vídeo nem print.</span></div>
+          </details>
           <div class="row"><button class="btn pri" onclick="saveSecrets()">Salvar chaves</button><span class="small muted">Campos vazios mantêm o valor atual.</span></div>
         </div>
         <div class="card">
@@ -506,9 +517,34 @@ som"></textarea>
         </div>
       </div>
     </section>
+    <section id="firmware">
+      <div class="grid two">
+        <div class="card">
+          <h3>Gravar o Jarvis pela USB</h3>
+          <div class="small muted" id="fwSupport">Ligue o ESP32-S3 no computador pela porta <b>USB</b> e use o Chrome ou o Edge. Feche o Monitor Serial da Arduino IDE antes.</div>
+          <div class="row"><span class="small muted" style="width:130px">Rede Wi-Fi</span><input class="grow" id="fwSsid" autocomplete="off" placeholder="nome da rede (2,4 GHz)"></div>
+          <div class="row"><span class="small muted" style="width:130px">Senha do Wi-Fi</span><input class="grow" id="fwPass" type="password" autocomplete="new-password" placeholder="senha da rede"></div>
+          <label class="toggle"><input type="checkbox" id="fwShowPass">Mostrar a senha</label>
+          <div class="row"><span class="small muted" style="width:130px">Senha OTA</span><input class="grow" id="fwOta" type="password" autocomplete="new-password" placeholder="opcional: atualizar pela rede na Arduino IDE"></div>
+          <div class="hint">O endereço deste painel, o token do aparelho e o servidor de músicas vão sozinhos. A senha do Wi-Fi vai direto do navegador para o ESP32 pela USB e não fica salva no painel.</div>
+          <div class="row">
+            <button class="btn pri" id="fwFlash">Gravar firmware + configuração</button>
+            <button class="btn" id="fwOnlyCfg">Só a configuração (trocar Wi-Fi)</button>
+          </div>
+          <div class="row"><div class="bar grow"><i id="fwBar" style="width:0"></i></div><span class="small muted" id="fwStep"></span></div>
+        </div>
+        <div class="card">
+          <h3>Andamento</h3>
+          <div class="kv small"><span>Firmware disponível</span><span class="mono" id="fwVersion">…</span><span>No aparelho</span><span class="mono" id="fwDevice">…</span></div>
+          <div class="log" id="fwLog" style="margin-top:12px;min-height:180px"></div>
+          <div class="hint">Mantém alarmes, volume e preferências: só o programa é trocado. Se a gravação não começar, segure <b>BOOT</b>, aperte <b>RESET</b>, solte o BOOT e tente de novo.</div>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 <div id="toasts"></div>
+<script type="module" src="/flasher.js"></script>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -530,7 +566,7 @@ async function api(path, opts={}){
 const post = (path, body) => api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 
 // ---------- navegacao
-const TITLES={assist:'Assistente',home:'Visão geral',voice:'Comandos & voz',bible:'Bíblia',spotify:'Spotify',alarms:'Alarmes & notas',system:'Sistema'};
+const TITLES={assist:'Assistente',home:'Visão geral',voice:'Comandos & voz',bible:'Bíblia',spotify:'Spotify',alarms:'Alarmes & notas',system:'Sistema',firmware:'Firmware'};
 function go(tab){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on', s.id===tab));
@@ -650,6 +686,23 @@ async function loadWeather(force){
 // ---------- render do estado
 const fmtUp = s => { s=+s||0; const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60); return (d?d+'d ':'')+h+'h '+m+'m'; };
 function dot(id, cls){ $(id).className='dot '+cls; }
+// checklist de quem acabou de criar o site (some sozinho quando o essencial esta pronto)
+function renderSetup(s){
+  const u = s.setup || {}, link = (tab, txt) => `<a href="#${tab}" onclick="go('${tab}');return false">${txt}</a>`;
+  const steps = [
+    [true, 'Site no ar e senha do painel criada'],
+    [u.groq, `Chave grátis do <b>Groq</b> (voz → texto): crie em console.groq.com e cole em ${link('system','Sistema → Chaves de API')}`],
+    [u.gemini, `Chave grátis do <b>Gemini</b> (IA): crie em aistudio.google.com e cole em ${link('system','Sistema → Chaves de API')}`],
+    [u.device, `Gravar o Jarvis: ligue o ESP32-S3 na USB e use a aba ${link('firmware','Firmware')} (Chrome ou Edge no computador)`],
+    [u.music, 'Opcional: servidor de músicas próprio (guia “Músicas” no GitHub)', true],
+  ];
+  const essentials = steps.filter(x => !x[2]).every(x => x[0]);
+  $('setupCard').style.display = (!essentials && !localStorage.getItem('jarvisSetupHide')) ? '' : 'none';
+  $('setupList').innerHTML = steps.map(([ok, txt, opt]) => `<li><span class="dot ${ok?'ok':(opt?'':'warn')}"></span><span class="grow ${ok?'muted':''}">${txt}</span></li>`).join('');
+}
+
+async function showMusicCmd(){ const d = await api('/api/provision'); if(d) $('musicCmd').textContent = 'bash instalar-biblioteca.sh ' + d.music_key; }
+
 function render(){
   const s=S, dev=s.device, yv=s.youversion;
   dot('dEsp', dev.online?'ok':(dev.last_seen_ago!=null?'bad':'warn'));
@@ -658,13 +711,15 @@ function render(){
   dot('dSp', s.spotify.connected?'ok':'bad');
   $('cClock').textContent = s.server.time.slice(11,16);
 
+  renderSetup(s);
   // ESP32
   $('hEspSeen').textContent = dev.last_seen_ago!=null ? 'visto há '+dev.last_seen_ago+' s' : '';
   $('hEspKv').innerHTML = dev.ip ? `<span>IP</span><span class="mono">${esc(dev.ip)}</span><span>Uptime</span><span>${fmtUp(dev.uptime)}</span><span>RAM</span><span>${dev.heap??'?'} KB (min ${dev.min_heap??'?'} KB) · PSRAM ${dev.psram??'?'} KB</span><span>Microfone</span><span>${dev.muted?'🔇 mudo':(dev.wake?'👂 ouvindo “Jarvis”':'botão')} · ${dev.wakes||0} ativações</span><span>WiFi</span><span>${dev.rssi??'?'} dBm</span><span>Firmware</span><span>${esc(dev.fw||'?')}${dev.busy?' · falando/ouvindo':''}</span>${dev.clips!=null?`<span>Frases locais</span><span>${dev.clips>=100?'✅ prontas (hora, timer, alarme e volume sem nuvem)':`⏳ baixando ${dev.clips}%`}</span>`:''}${dev.queue?`<span>Fila</span><span>${dev.queue} comando(s)</span>`:''}`
-                               : '<span>Status</span><span class="muted">Aguardando o ESP32 conectar. Confira NETLIFY_URL e DEVICE_TOKEN no secrets_local.h.</span>';
+                               : '<span>Status</span><span class="muted">Aguardando o ESP32 conectar. Grave o Jarvis pela aba <a href="#firmware" onclick="go(\'firmware\');return false">Firmware</a>.</span>';
   $('hHeap').style.width = Math.min(100, (dev.heap||0)/300*100)+'%';
   $('hMute').textContent = dev.muted ? '🎙 Ativar microfone' : '🔇 Microfone mudo';
   $('hRssi').style.width = dev.rssi ? Math.max(0, Math.min(100, (dev.rssi+95)/60*100))+'%' : '0';
+  if($('fwDevice')) $('fwDevice').textContent = dev.fw ? dev.fw + (dev.online ? ' · online' : ' · offline') : 'nunca conectou';
   if(document.activeElement!==$('hVol') && dev.volume!=null){ $('hVol').value=dev.volume; $('hVolL').textContent=dev.volume+'%'; }
 
   // plano
@@ -714,7 +769,7 @@ function render(){
   // voz / config
   const vs=$('vVoice'); if(!vs.options.length){ vs.innerHTML=(s.voices||[]).map(v=>`<option value="${v.id}">${esc(v.label)}</option>`).join(''); vs.value=s.settings.voice; $('vRate').value=s.settings.rate; }
   fillSettings(s.settings); fillSecrets(s.secrets||{}); renderDevices();
-  $('sysKv').innerHTML = `<span>Hora do servidor</span><span>${esc(s.server.time)}</span><span>Função aquecida há</span><span>${fmtUp(s.server.uptime)}</span><span>Voz</span><span>${esc(s.settings.voice)} (${esc(s.settings.rate)})</span><span>Senha do painel</span><span>${s.server.configured.panel?'definida':'<b style="color:var(--red)">PANEL_PASSWORD não definida</b>'}</span><span>Token do ESP32</span><span>${s.server.configured.device?'definido':'<b style="color:var(--red)">DEVICE_TOKEN não definido</b>'}</span>`;
+  $('sysKv').innerHTML = `<span>Hora do servidor</span><span>${esc(s.server.time)}</span><span>Função aquecida há</span><span>${fmtUp(s.server.uptime)}</span><span>Voz</span><span>${esc(s.settings.voice)} (${esc(s.settings.rate)})</span><span>Senha do painel</span><span>${s.server.configured.panel?'definida':'<b style="color:var(--red)">PANEL_PASSWORD não definida</b>'}</span><span>Token do ESP32</span><span>${s.server.configured.device_env?'variável DEVICE_TOKEN':'automático (vai pelo gravador)'}</span>`;
 }
 async function refresh(){
   if(document.hidden) return;

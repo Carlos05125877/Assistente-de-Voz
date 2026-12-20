@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 // API do painel + sync do ESP32. Uma unica funcao (menos cold starts) que so roda quando alguem chama.
 import * as auth from "../lib/auth.mjs";
 import { getJSON, setJSON, update, logEvent } from "../lib/store.mjs";
@@ -5,6 +6,7 @@ import { splitForTts, zoned, isoDate } from "../lib/util.mjs";
 import { VOICES } from "../lib/tts.mjs";
 import { getWeather, getNews, getQuotes, wikiSummary, newsSpoken, quotesSpoken } from "../lib/info.mjs";
 import { spotify, spotifyCfg, spotifyExchange } from "../lib/spotify.mjs";
+import { musicaStream } from "../lib/musica.mjs";
 import { smartDevices, smartControl } from "../lib/tuya.mjs";
 import * as YV from "../lib/youversion.mjs";
 import * as A from "../lib/assistant.mjs";
@@ -39,6 +41,8 @@ async function deviceSync(req) {
     out.cfg = { v: cv, gk: sec.groq_api_key || process.env.GROQ_API_KEY || "", sm: sec.stt_model || "whisper-large-v3-turbo", rt: await A.routineSchedule(),
       we: !!s.wake_enabled, ws: !!s.wake_sensitive, bi: !!s.barge_in, fu: !!s.follow_up,
       vv: `${s.voice || ""}|${s.rate || ""}` };   // versao da voz: o ESP32 refaz as frases da flash quando muda
+    const mu = await musicaStream();                 // servidor de musicas: o ESP32 troca o stream sem regravar
+    if (mu) out.cfg.mu = mu;
   }
   return json(out);
 }
@@ -66,6 +70,8 @@ async function state(url) {
     spotify: { connected: !!sp.refresh_token, client_id: sp.client_id, redirect_uri: `${url.origin}/spotify/callback` },
     conversations: convs.slice(-25).map((c) => ({ ...c, time: new Date(c.ts).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) })),
     settings, secrets, smart_devices: devices, voices: VOICES,
+    setup: { groq: !!(sec.groq_api_key || process.env.GROQ_API_KEY), gemini: !!(sec.gemini_api_key || process.env.GEMINI_API_KEY),
+      device: !!dev.last_seen, music: !!(sec.musica_url || process.env.MUSICA_URL) },
     events: ev.items.filter((e) => e.id > after).map((e) => ({ ...e, time: new Date(e.ts).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo" }) })),
     server: { time: new Date().toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }), uptime: Math.round((Date.now() - T0) / 1000), configured: auth.configured() },
   });
@@ -160,6 +166,18 @@ const LOGIN_HTML = (err = "") => `<!DOCTYPE html><html lang="pt-BR"><head><meta 
 h1{margin:0 0 18px;color:#34e4ff;letter-spacing:4px;font-size:20px;text-align:center}input,button{width:100%;box-sizing:border-box;padding:11px;border-radius:9px;font:inherit;margin-top:8px}
 input{background:#070d18;border:1px solid #223652;color:#e3eefc}button{background:#34e4ff;border:0;color:#03121c;font-weight:700;cursor:pointer}.e{color:#ff8fa0;font-size:13px;margin-top:10px}</style></head>
 <body><form method="post" action="/login"><h1>J.A.R.V.I.S.</h1><input type="password" name="password" placeholder="Senha do painel" autofocus required><button>Entrar</button>${err ? `<div class="e">${err}</div>` : ""}</form></body></html>`;
+// primeiro acesso: o site acabou de ser criado e ainda nao tem senha do painel
+const SETUP_HTML = (origin) => `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>J.A.R.V.I.S. — Primeiro acesso</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#060a12;color:#e3eefc;font:15px/1.55 system-ui,sans-serif;padding:20px;box-sizing:border-box}
+main{background:#0b1321;border:1px solid #1a2a42;border-radius:14px;padding:26px 28px;max-width:560px}h1{margin:0 0 6px;color:#34e4ff;letter-spacing:4px;font-size:20px}
+ol{padding-left:20px}li{margin:10px 0}code{background:#070d18;border:1px solid #223652;border-radius:6px;padding:1px 6px;color:#34e4ff}.m{color:#8aa3c2;font-size:13px}a{color:#34e4ff}</style></head>
+<body><main><h1>J.A.R.V.I.S.</h1><div class="m">Primeiro acesso · ${origin.replace(/[<>&"]/g, "")}</div>
+<p>Seu site está no ar. Falta só criar a <b>senha do painel</b>. Sem ela o painel fica trancado, para ninguém mexer no seu Jarvis.</p>
+<ol><li>No <a href="https://app.netlify.com" target="_blank" rel="noopener">Netlify</a>, abra este site e vá em <b>Site configuration → Environment variables</b>.</li>
+<li>Clique em <b>Add a variable</b>, com o nome <code>PANEL_PASSWORD</code> e uma senha forte como valor.</li>
+<li>Vá em <b>Deploys → Trigger deploy → Deploy site</b> e espere ficar verde (1 a 2 minutos).</li>
+<li>Recarregue esta página e entre com a senha.</li></ol>
+<p class="m">O token do ESP32 é criado sozinho e vai para o aparelho pelo gravador do painel (aba <b>Firmware</b>). Você não precisa digitar nenhum código.</p></main></body></html>`;
 const html = (s, status = 200, headers = {}) => new Response(s, { status, headers: { "Content-Type": "text/html; charset=utf-8", ...headers } });
 const form = async (req) => Object.fromEntries(new URLSearchParams(await req.text()));
 
@@ -167,9 +185,9 @@ const form = async (req) => Object.fromEntries(new URLSearchParams(await req.tex
 export default async (req) => {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/", p = url.searchParams, M = req.method;
   try {
-    if (path === "/api/sync") return auth.isDevice(req) ? deviceSync(req) : json({ error: "token do dispositivo inválido" }, 401);
+    if (path === "/api/sync") return (await auth.isDevice(req)) ? deviceSync(req) : json({ error: "token do dispositivo inválido" }, 401);
     if (path === "/login") {
-      if (M === "GET") return html(LOGIN_HTML(auth.configured().panel ? "" : "Defina PANEL_PASSWORD nas variáveis de ambiente do Netlify."));
+      if (M === "GET") return html(auth.configured().panel ? LOGIN_HTML() : SETUP_HTML(url.origin));
       const f = await form(req);
       return auth.checkPassword(f.password || "") ? redirect("/", { "Set-Cookie": auth.loginCookie() }) : html(LOGIN_HTML("Senha incorreta."), 401);
     }
@@ -183,6 +201,12 @@ export default async (req) => {
 
     // ---- painel
     if (path === "/api/state") return state(url);
+    if (path === "/api/provision") {                 // gravador do painel: o que vai para a memoria do ESP32
+      const tok = await auth.deviceToken();
+      // music_key: a chave que o instalador do servidor de musicas precisa (a mesma que o Netlify usa para assinar)
+      const music_key = createHmac("sha256", tok).update("jarvis-musica-v1").digest("hex");
+      return json({ ok: true, url: url.origin, token: tok, music: await musicaStream(), music_key });
+    }
     if (path === "/api/events") { const ev = await getJSON("events", { items: [] }); return json({ events: ev.items.filter((e) => e.id > +(p.get("after") || 0)) }); }
     if (path === "/api/esp/send") return espSend(await req.json());
     if (path === "/api/ask") {

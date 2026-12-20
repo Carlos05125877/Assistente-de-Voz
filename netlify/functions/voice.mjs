@@ -40,7 +40,7 @@ export default async (req, context) => {
   const later = async (p) => { if (context?.waitUntil) context.waitUntil(Promise.resolve(p).catch((e) => console.error(e))); else await p; };
 
   if (path === "/api/turn") {
-    if (!isDevice(req)) return deny();
+    if (!(await isDevice(req))) return deny();
     const body = await req.json().catch(() => ({}));
     if (body.st) await later(saveDeviceState(body.st));
     const text = String(body.text || "").trim();
@@ -56,7 +56,7 @@ export default async (req, context) => {
   }
 
   if (path === "/api/clips") {
-    if (!isDevice(req)) return deny();
+    if (!(await isDevice(req))) return deny();
     const body = await req.json().catch(() => ({}));
     const texts = (Array.isArray(body.texts) ? body.texts : []).slice(0, MAX_CLIPS);
     if (!texts.length) return new Response("texts vazio", { status: 400 });
@@ -64,7 +64,7 @@ export default async (req, context) => {
   }
 
   if (path === "/api/say") {
-    if (!isDevice(req) && !isPanel(req)) return deny();
+    if (!(await isDevice(req)) && !isPanel(req)) return deny();
     const direct = url.searchParams.get("text");      // avisos curtos do ESP32 (lembrete, timer)
     if (direct) return mp3Buffered(direct.slice(0, 600));
     const parts = await loadSpeech(url.searchParams.get("id") || "");
