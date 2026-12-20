@@ -18,7 +18,9 @@ const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), 
 const redirect = (to, headers = {}) => new Response(null, { status: 302, headers: { Location: to, ...headers } });
 const SECRET_KEYS = ["groq_api_key", "gemini_api_key", "gemini_model", "chat_model", "stt_model", "tuya_access_id", "tuya_access_secret", "tuya_host", "smart_webhook_url", "spotify_client_id", "spotify_client_secret", "musica_url"];
 const PLAIN_SECRETS = new Set(["gemini_model", "chat_model", "stt_model", "tuya_host", "smart_webhook_url", "spotify_client_id", "musica_url"]);
-const bumpCfg = () => setJSON("cfg_v", { v: Date.now() });
+// Versao da config em SEGUNDOS: o ESP32 guarda num uint32 (milissegundos nao cabem, ele lia 0 e baixava tudo de novo a cada sync)
+const bumpCfg = () => setJSON("cfg_v", { v: Math.floor(Date.now() / 1000) });
+const cfgVersion = async () => { const v = +(await getJSON("cfg_v", { v: 1 })).v || 1; return v > 0xFFFFFFFF ? Math.floor(v / 1000) : v; };
 const remember = (key, text) => setJSON(`spoken/${key}`, String(text || ""));
 async function speak(text) { await remember("last", text); await sayOnDevice(text, splitForTts); }
 
@@ -33,7 +35,7 @@ async function deviceSync(req) {
       c.splice(0, Math.max(0, c.length - 40));
     });
   }
-  const cv = (await getJSON("cfg_v", { v: 1 })).v;
+  const cv = await cfgVersion();
   const out = { q, hot, next: hot ? 10 : 180, t: Math.floor(Date.now() / 1000) };
   if (+body.st?.cv !== cv) {
     const sec = await getJSON("secrets", {});

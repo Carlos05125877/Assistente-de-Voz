@@ -83,8 +83,13 @@ test("sync entrega config 1x, fila de comandos e modo rapido com painel aberto",
   assert.equal(r.hot, true); // o painel acabou de abrir /api/state
   assert.equal(r.next, 10);
   await api(req("/api/esp/send", { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: { type: "alarm_add", h: 7, m: 30, label: "Devocional" } }));
+  assert.ok(r.cfg.v <= 0xFFFFFFFF);                                   // cabe no uint32 do ESP32
   r = await (await api(req("/api/sync", { method: "POST", headers: DEV, body: { st: { cv: r.cfg.v } } }))).json();
   assert.equal(r.cfg, undefined);
+  mem.set("cfg_v", JSON.stringify({ v: 1797784670567 }));                      // versao antiga, em milissegundos
+  const v = (await (await api(req("/api/sync", { method: "POST", headers: DEV, body: { st: { cv: 0 } } }))).json()).cfg.v;
+  assert.equal(v, 1797784670);
+  assert.equal((await (await api(req("/api/sync", { method: "POST", headers: DEV, body: { st: { cv: v } } }))).json()).cfg, undefined);
   assert.deepEqual(r.q, [{ t: "alarm_add", h: 7, m: 30, r: 1, l: "Devocional" }]);
   r = await (await api(req("/api/sync", { method: "POST", headers: DEV, body: { st: { cv: 1 } } }))).json();
   assert.deepEqual(r.q, []);
