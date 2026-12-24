@@ -67,7 +67,7 @@ Abra o endereço do seu site no Netlify e entre com a `PANEL_PASSWORD`.
 |---|---|
 | Visão geral | Estado do ESP32, clima, plano do dia, alarmes, cotações e notícias |
 | Comandos & voz | Fazer o Jarvis falar, testar vozes e ver o histórico |
-| Bíblia | Login no YouVersion, planos e leitor |
+| Bíblia | Adicionar planos do YouVersion pelo link, seus planos e leitor |
 | Spotify | Tocar e controlar a música |
 | Assistente | Lembretes, listas, rotinas e datas especiais |
 | Alarmes & notas | Alarmes e timers |

@@ -20,8 +20,8 @@ const S = (d) => ({ type: "STRING", description: d }), I = (d) => ({ type: "INTE
 export const TOOLS = [
   { name: "spotify_control", description: "Spotify: tocar musica/artista/album/playlist, pausar, retomar, pular, voltar, volume, o que esta tocando.",
     parameters: { type: "OBJECT", required: ["action"], properties: { action: S("play_query, pause, resume, next, previous, volume, now_playing"), query: S("O que tocar"), search_type: S("track, artist, album, playlist"), volume: I("0 a 100") } } },
-  { name: "bible_app", description: "Conta pessoal do App da Biblia (YouVersion): devocional e passagens do dia do plano, avancar dia, trocar plano (nome ou numero), listar planos, sincronizar, versiculo do dia, ler uma passagem.",
-    parameters: { type: "OBJECT", required: ["action"], properties: { action: S("read_plan_day, next_plan_day, start_plan, list_plans, sync, verse_of_day, get_passage"), reference: S("Ex: Salmos 23:1-4"), theme: S("Nome ou numero do plano"), plan_day: I("Dia especifico") } } },
+  { name: "bible_app", description: "Planos do App da Biblia (YouVersion): devocional e passagens do dia do plano, avancar dia, trocar plano (nome ou numero), listar planos, versiculo do dia, ler uma passagem.",
+    parameters: { type: "OBJECT", required: ["action"], properties: { action: S("read_plan_day, next_plan_day, start_plan, list_plans, verse_of_day, get_passage"), reference: S("Ex: Salmos 23:1-4"), theme: S("Nome ou numero do plano"), plan_day: I("Dia especifico") } } },
   { name: "smart_home", description: "Liga/desliga e ajusta lampadas, fitas LED, tomadas e ar-condicionado (SmartLife/Tuya).",
     parameters: { type: "OBJECT", required: ["device_name", "state"], properties: { device_name: S("Nome do dispositivo"), state: S("on ou off"), brightness: I("1 a 100"), color: S("Cor em portugues") } } },
   { name: "jarvis_system", description: "Alarmes despertadores, timers, notas rapidas, clima, volume dos alto-falantes, desligar o microfone (privacidade), status e briefing do dia.",

@@ -68,8 +68,7 @@ async function state(url) {
       queue: (dev.queue || []).length, volume: st.vol },
     alarms: alarmsOf(st), timers: timersOf(st).map((t) => ({ ...t, left: Math.max(0, t.left - (ago || 0)) })),
     notes: ((await getJSON("lists", {})).notas || []).filter((i) => !i.done).map((i) => i.text),
-    youversion: { has_token: !!yv.access_token, logged_in: !!yv.logged_in, email: yv.email, user: yv.full_name || yv.username, auth_method: yv.auth_method, auth_error: yv.auth_error,
-      last_sync: yv.last_sync ? new Date(yv.last_sync).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "", sync_log: yv.sync_log, plans: yv.user_plans,
+    youversion: { sync_log: yv.sync_log, plans: yv.user_plans,
       active_plan_id: yv.active_plan_id, active_plan_title: yv.active_plan_title, current_day: yv.current_day, total_days: yv.total_days, version: yv.version || "NVI" },
     spotify: { connected: !!sp.refresh_token, client_id: sp.client_id, redirect_uri: `${url.origin}/spotify/callback` },
     conversations: convs.slice(-25).map((c) => ({ ...c, time: new Date(c.ts).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) })),
@@ -250,32 +249,9 @@ export default async (req) => {
       return json(r);
     }
 
-    // ---- YouVersion (formularios HTML)
-    if (path === "/youversion/login" && M === "POST") {
-      const f = await form(req);
-      if (!f.username || !f.password) return redirect("/?youversion=missing#bible");
-      const r = await YV.login(f.username, f.password);
-      await logEvent("biblia", r.ok ? `Login YouVersion ok (${r.plans_count} planos)` : r.error, r.ok ? "info" : "error");
-      return redirect(`/?youversion=${r.ok ? "ok" : "error"}#bible`);
-    }
-    if (path === "/youversion/session" && M === "POST") {
-      const f = await form(req);
-      if (!f.access_token) return redirect("/?youversion=missing#bible");
-      await YV.setManualToken(f.access_token);
-      return redirect("/?youversion=session_ok#bible");
-    }
-    if (path === "/youversion/sync") { await YV.sync(); return redirect("/?youversion=synced#bible"); }
-    if (path === "/youversion/logout") {
-      const yv = await YV.loadYv();
-      for (const k of ["access_token", "refresh_token", "token_expires_at", "user_id", "username", "full_name", "auth_method"]) delete yv[k];
-      Object.assign(yv, { logged_in: false, user_plans: [], auth_error: "" });
-      await YV.saveYv(yv);
-      return redirect("/?youversion=logout#bible");
-    }
-    if (path === "/youversion/debug") {
-      const yv = await YV.loadYv();
-      const { access_token, refresh_token, plan_meta_cache, ...safe } = yv;
-      return json({ ...safe, has_access_token: !!access_token, has_refresh_token: !!refresh_token });
+    if (path === "/api/bible/plan" && M === "POST") {     // { link, day } adiciona; { remove: id } tira da lista
+      const b = await req.json();
+      return json(b.remove ? await YV.removePlan(b.remove) : await YV.addPlan(b.link, b.day));
     }
     // ---- Spotify OAuth
     if (path === "/spotify/login") {
@@ -293,4 +269,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/api/*", "/login", "/logout", "/youversion/*", "/spotify/*"], excludedPath: ["/api/turn", "/api/say", "/api/clips", "/api/tts"] }; // as mesmas rotas do voice.mjs
+export const config = { path: ["/api/*", "/login", "/logout", "/spotify/*"], excludedPath: ["/api/turn", "/api/say", "/api/clips", "/api/tts"] }; // as mesmas rotas do voice.mjs

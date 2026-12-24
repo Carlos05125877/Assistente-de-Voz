@@ -25,20 +25,8 @@ globalThis.fetch = async (url, opts = {}) => {
     calls.push("groq:" + b.model + ":" + (b.reasoning_effort || ""));
     return J({ choices: [{ message: { content: groqReply } }] });
   }
-  if (url.includes("auth.youversionapi.com/token")) {
-    const f = new URLSearchParams(opts.body);
-    if (f.get("password") !== "certa") return J({ error: "invalid_grant", error_description: "Bad credentials" }, 400);
-    const payload = Buffer.from(JSON.stringify({ user_id: 42, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
-    return J({ access_token: `x.${payload}.y`, refresh_token: "r1", expires_in: 3600 });
-  }
-  if (url.includes("users.youversionapi.com")) return J({ response: { data: { username: "carlos", first_name: "Carlos" } } });
-  if (url.includes("moments.youversionapi.com")) {
-    const kind = new URL(url).searchParams.get("kind"), page = new URL(url).searchParams.get("page");
-    if (page !== "1") return J({ response: { data: { moments: [] } } });
-    if (kind === "plan_subscription") return J({ response: { data: { moments: [{ object: { plan_id: 777, subscription_id: 9, created_dt: "2026-11-01" } }], next_page: null } } });
-    if (kind === "plan_segment_completion") return J({ response: { data: { moments: [{ object: { plan_id: 777, day: 3, created_dt: "2026-11-04" } }], next_page: null } } });
-    return J({ response: { data: { moments: [] } } });
-  }
+  if (url.includes("view.json?id=404")) return J({ response: { code: 404 } }, 404);
+  if (url.includes("view.json?id=888")) return J({ response: { data: { name: { default: "Esperança" }, total_days: 3 } } });
   if (url.includes("reading-plans.youversionapi.com/3.1/view.json")) return J({ response: { data: { name: { default: "Ansiedade" }, total_days: 7 } } });
   if (url.includes("references.json")) return J({ response: { data: { additional_content: { html: { default: "<p>Não andem ansiosos.</p>" } }, references: ["PHP.4.6-7"] } } });
   if (url.includes("bible.youversionapi.com/3.1/chapter.json"))
@@ -131,17 +119,26 @@ test("lembrete por voz vira acao rem_add com horario epoch correto", async () =>
   assert.ok(Math.abs(a.at - (Date.now() / 1000 + 1200)) < 5);
 });
 
-test("YouVersion: senha errada mostra erro; certa sincroniza e le o dia com devocional + passagem", async () => {
-  const H = { cookie, "Content-Type": "application/x-www-form-urlencoded" };
-  let r = await api(req("/youversion/login", { method: "POST", headers: H, body: "username=c@x.com&password=errada" }));
-  assert.match(r.headers.get("location"), /youversion=error/);
-  r = await api(req("/youversion/login", { method: "POST", headers: H, body: "username=c@x.com&password=certa" }));
-  assert.match(r.headers.get("location"), /youversion=ok/);
-  const st = await (await api(req("/api/state", { headers: { cookie } }))).json();
-  assert.equal(st.youversion.active_plan_title, "Ansiedade");
-  assert.equal(st.youversion.current_day, 4);
-  const b = await (await api(req("/api/bible/youversion?action=read_plan_day", { headers: { cookie } }))).json();
-  assert.match(b.spoken, /Ansiedade\. Dia 4 de 7\. Não andem ansiosos\. Leitura de Filipenses 4:6-7 \(NVI\)\. Não andem ansiosos por coisa alguma\. E a paz de Deus guardará\./);
+test("YouVersion: plano pelo link, sem login; guarda o dia de cada plano", async () => {
+  const H = { cookie, "Content-Type": "application/json" };
+  const plan = async (body) => (await api(req("/api/bible/plan", { method: "POST", headers: H, body }))).json();
+  const bible = async (q) => (await api(req("/api/bible/youversion?" + q, { headers: { cookie } }))).json();
+  const yv = async () => (await (await api(req("/api/state", { headers: { cookie } }))).json()).youversion;
+  assert.equal((await api(req("/api/bible/plan", { method: "POST", body: { link: "777" } }))).status, 401);
+  mem.set("yv", JSON.stringify({ version: "NVI", access_token: "velho", email: "c@x.com", user_plans: [] })); // sobra do login antigo
+  assert.match((await plan({ link: "https://bible.com/pt/bible/129" })).error, /Cole o link/);
+  assert.match((await plan({ link: "404" })).error, /não existe/);
+  assert.deepEqual(await plan({ link: "https://www.bible.com/pt/reading-plans/777-ansiedade/day/2?x=1", day: 4 }), { ok: true, title: "Ansiedade", day: 4, total_days: 7 });
+  assert.ok(!/velho|c@x\.com/.test(mem.get("yv")));
+  assert.match((await bible("action=read_plan_day")).spoken, /Ansiedade\. Dia 4 de 7\. Não andem ansiosos\. Leitura de Filipenses 4:6-7 \(NVI\)\. Não andem ansiosos por coisa alguma\. E a paz de Deus guardará\./);
+  assert.match((await bible("action=next_plan_day")).spoken, /Dia 5 de 7/);
+  assert.equal((await plan({ link: "888", day: 99 })).day, 3);
+  assert.match((await bible("action=next_plan_day")).spoken, /Parabéns/);
+  assert.match((await bible("action=start_plan&plan=ansiedade")).spoken, /Dia 5 de 7/);               // voltou para onde parou
+  await plan({ remove: "777" });
+  assert.equal((await yv()).active_plan_title, "Esperança");
+  await plan({ remove: "888" });
+  assert.match((await bible("action=read_plan_day")).spoken, /Nenhum plano ativo/);
 });
 
 test("painel: falar no ESP32 enfileira 'say' e o texto fica disponivel em partes", async () => {

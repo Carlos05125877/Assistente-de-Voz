@@ -243,28 +243,14 @@
     <section id="bible">
       <div class="grid two">
         <div class="card">
-          <h3>Conta YouVersion <span class="r small" id="bAcc"></span></h3>
+          <h3>Adicionar plano do YouVersion</h3>
           <div id="bErr"></div>
-          <form action="/youversion/login" method="post" class="row">
-            <input class="grow" name="username" id="bUser" placeholder="E-mail ou usuário do App Bíblia" required>
-            <input class="grow" type="password" name="password" placeholder="Senha" required>
-            <button class="btn pri" type="submit">Entrar</button>
+          <form class="row" onsubmit="addPlan(event)">
+            <input class="grow" id="bLink" placeholder="Link do plano no bible.com, ou só o número" required>
+            <span class="small muted">Dia</span><input type="number" id="bDay" min="1" value="1" style="width:80px">
+            <button class="btn pri" type="submit" id="bAdd">Adicionar</button>
           </form>
-          <div class="row">
-            <a class="btn" href="/youversion/sync">🔄 Sincronizar</a>
-            <button class="btn" onclick="espBible('sync')">🔄 Sincronizar pelo Jarvis</button>
-            <a class="btn" href="/youversion/debug" target="_blank">🩺 Diagnóstico</a>
-            <a class="btn danger" href="/youversion/logout">Sair</a>
-          </div>
-          <details style="margin-top:10px"><summary>Login com Google/Apple (colar token ou cookies)</summary>
-            <form action="/youversion/session" method="post" class="row">
-              <input class="grow" type="password" name="access_token" placeholder="Token Bearer / valor do cookie yva">
-              <input class="grow" type="password" name="session_cookie" placeholder="Cookies do bible.com (nome=valor; ...)">
-              <button class="btn" type="submit">Salvar</button>
-            </form>
-            <div class="hint">No navegador logado em www.bible.com: F12 → Application → Cookies → https://www.bible.com.</div>
-          </details>
-          <details style="margin-top:8px"><summary>Log da última sincronização <span id="bSync" class="small muted"></span></summary><div class="log" id="bLog"></div></details>
+          <div class="hint">Abra <a href="https://www.bible.com/pt/reading-plans" target="_blank">bible.com/pt/reading-plans ↗</a>, entre no plano, copie o endereço da página e cole aqui com o dia em que você está. Não precisa de login. O Jarvis guarda o seu dia, mas não marca o progresso no app da Bíblia. Para mudar o dia, adicione o plano de novo.</div>
         </div>
 
         <div class="card">
@@ -512,7 +498,7 @@ som"></textarea>
         <div class="card">
           <h3>Servidor</h3>
           <div class="kv" id="sysKv"></div>
-          <div class="row"><a class="btn" href="/youversion/debug" target="_blank">Diagnóstico YouVersion</a><a class="btn" href="/api/state" target="_blank">Estado (JSON)</a></div>
+          <div class="row"><a class="btn" href="/api/state" target="_blank">Estado (JSON)</a></div>
           <div class="hint">O Netlify só roda quando alguém chama (voz, painel ou sync do ESP32): sem servidor ligado 24 h e sem custo no plano free.</div>
         </div>
       </div>
@@ -651,6 +637,14 @@ async function loadPassage(){
   readerKey = 'last';
 }
 async function activatePlan(id){ const d=await api('/api/bible/youversion?action=start_plan&plan='+encodeURIComponent(id)); if(d){ toast('Plano ativo: '+(d.plan_title||'')); refresh(); } }
+async function addPlan(ev){
+  ev.preventDefault(); $('bErr').innerHTML=''; $('bAdd').disabled=true;
+  const d=await post('/api/bible/plan', {link:val('bLink'), day:+$('bDay').value||1}); $('bAdd').disabled=false;
+  if(!d) return;
+  if(!d.ok){ $('bErr').innerHTML=`<div class="err">${esc(d.error)}</div>`; return; }
+  $('bLink').value=''; $('bDay').value=1; toast(`Plano ativo: ${d.title} (dia ${d.day})`); refresh();
+}
+async function removePlan(id){ if(!confirm('Tirar este plano da lista?')) return; const d=await post('/api/bible/plan', {remove:id}); if(d){ toast('Plano removido'); refresh(); } }
 function readPlanDay(id, day){ $('rPlan').value=id; $('rDay').value=day; loadReader(); $('rText').scrollIntoView({behavior:'smooth'}); }
 
 // ---------- chaves e casa
@@ -707,7 +701,7 @@ function render(){
   const s=S, dev=s.device, yv=s.youversion;
   dot('dEsp', dev.online?'ok':(dev.last_seen_ago!=null?'bad':'warn'));
   $('cEsp').textContent = dev.online ? 'ESP32 online' : (dev.last_seen_ago!=null ? 'ESP32 offline' : 'ESP32 nunca conectou');
-  dot('dYv', yv.has_token?'ok':(yv.logged_in?'warn':'bad'));
+  dot('dYv', yv.active_plan_id?'ok':'warn');
   dot('dSp', s.spotify.connected?'ok':'bad');
   $('cClock').textContent = s.server.time.slice(11,16);
 
@@ -724,7 +718,7 @@ function render(){
 
   // plano
   $('hPlanTitle').textContent = yv.active_plan_title || '—';
-  $('hPlanDay').textContent = `Dia ${yv.current_day||1} de ${yv.total_days||'?'}` + (yv.logged_in?'':' · conecte sua conta na aba Bíblia');
+  $('hPlanDay').textContent = `Dia ${yv.current_day||1} de ${yv.total_days||'?'}` + (yv.active_plan_id?'':' · adicione um plano na aba Bíblia');
   $('hPlanBar').style.width = yv.total_days ? (100*Math.max(0,(yv.current_day||1)-1)/yv.total_days)+'%' : '0';
   $('hVer').textContent = yv.version; if(document.activeElement!==$('bVersion')) $('bVersion').value = yv.version;
 
@@ -745,18 +739,13 @@ function render(){
   $('vChat').innerHTML = conv.map(c=>`<div class="msg u"><small>${esc(c.time)}</small>${esc(c.user)}</div><div class="msg j"><small>Jarvis${c.via?` · ${esc(c.via)}`:''}</small>${esc(c.reply)}</div>`).join('') || '<div class="muted small">As conversas feitas por voz ou pelo painel aparecem aqui.</div>';
 
   // youversion
-  $('bAcc').innerHTML = yv.has_token ? `<span class="tag on">conectado: ${esc(yv.user||yv.email)} · ${esc(yv.auth_method)}</span>` : (yv.logged_in?'<span class="tag">sessão sem token</span>':'<span class="tag">não conectado</span>');
-  $('bErr').innerHTML = yv.auth_error ? `<div class="err">${esc(yv.auth_error)}</div>` : '';
-  if(document.activeElement!==$('bUser')) $('bUser').value = yv.email||'';
-  $('bSync').textContent = yv.last_sync ? '('+yv.last_sync+')' : '';
-  $('bLog').textContent = (yv.sync_log||[]).join('\n') || '(vazio)';
   const plans = yv.plans||[];
   $('bPlans').innerHTML = plans.map(p=>{
     const act = String(p.plan_id)===String(yv.active_plan_id);
     const pct = p.total_days ? Math.round(100*Math.max(0,(p.current_day||1)-1)/p.total_days) : 0;
     return `<li><div class="grow"><div style="font-weight:600">${act?'▶ ':''}${esc(p.title)}</div><div class="small muted">Dia ${p.current_day} de ${p.total_days}${p.completed?' · concluído':''}${p.saved_only?' · salvo':''}</div><div class="bar"><i style="width:${pct}%"></i></div></div>
-      <button class="btn sm" onclick="readPlanDay('${esc(p.plan_id)}',${p.current_day||1})">Ler</button>${act?'<span class="tag on">ativo</span>':`<button class="btn sm" onclick="activatePlan('${esc(p.plan_id)}')">Ativar</button>`}</li>`;
-  }).join('') || '<li class="muted">Nenhum plano sincronizado. Entre na sua conta ao lado.</li>';
+      <button class="btn sm" onclick="readPlanDay('${esc(p.plan_id)}',${p.current_day||1})">Ler</button>${act?'<span class="tag on">ativo</span>':`<button class="btn sm" onclick="activatePlan('${esc(p.plan_id)}')">Ativar</button>`}<button class="btn sm" title="Tirar da lista" onclick="removePlan('${esc(p.plan_id)}')">✕</button></li>`;
+  }).join('') || '<li class="muted">Nenhum plano ainda. Cole o link de um ao lado.</li>';
   const sel=$('rPlan'), cur=sel.value;
   const opts = (plans.length?plans:[{plan_id:yv.active_plan_id,title:yv.active_plan_title}]).map(p=>`<option value="${esc(p.plan_id)}">${esc(p.title)}</option>`).join('');
   if(sel.dataset.sig!==opts){ sel.innerHTML=opts; sel.dataset.sig=opts; sel.value = cur || yv.active_plan_id || ''; }
@@ -858,7 +847,6 @@ $('qSpeak').onclick = () => assistSpeak('quotes');
 $('hVol').oninput = e => $('hVolL').textContent = e.target.value+'%';
 $('hVol').onchange = e => esp({type:'volume', v:+e.target.value});
 const qs = new URLSearchParams(location.search);
-if(qs.get('youversion')){ const m={ok:'Conta YouVersion conectada!',error:'Falha no login do YouVersion (veja o erro na aba Bíblia)',synced:'Planos sincronizados',logout:'Desconectado do YouVersion',session_ok:'Sessão salva',missing:'Preencha usuário e senha'}; toast(m[qs.get('youversion')]||'OK', qs.get('youversion')==='error'); history.replaceState(null,'','/#bible'); }
 if(qs.get('spotify')){ toast('Spotify conectado!'); history.replaceState(null,'','/#spotify'); }
 go((location.hash||'#home').slice(1) in TITLES ? (location.hash||'#home').slice(1) : 'home');
 // Poucas requisicoes = poucos creditos do Netlify: estado a cada 10 s so com a aba visivel.

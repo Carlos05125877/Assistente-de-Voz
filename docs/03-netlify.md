@@ -28,7 +28,7 @@ A chave do Groq vai sozinha para o ESP32. O cartão **Primeiros passos** da Vis�
 > 🔒 Não mostre as chaves em vídeo, print ou live. Se aparecerem, apague e crie outras no site de cada uma.
 
 ## 3.3 Integrações opcionais (no painel)
-- **Bíblia:** na aba **Bíblia**, entre com o e-mail e a senha do YouVersion. Se a sua conta usa login do Google ou da Apple, siga o passo a passo que aparece ali.
+- **Bíblia:** na aba **Bíblia**, cole o link de um plano do [bible.com](https://www.bible.com/pt/reading-plans) e escolha o dia. Não precisa de login no YouVersion.
 - **Músicas:** servidor próprio, grátis, com as suas músicas. Veja o [guia de músicas](07-musicas.md).
 - **Spotify:**
   1. Em developer.spotify.com, crie um app.

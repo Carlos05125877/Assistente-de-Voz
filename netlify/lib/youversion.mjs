@@ -1,10 +1,9 @@
-// Conta pessoal do YouVersion (App Biblia): login OAuth2 do app, sync dos planos e leitura do dia.
-// APIs nao oficiais (*.youversionapi.com): podem mudar sem aviso; use so na sua conta.
+// Planos publicos do YouVersion (App Biblia), sem login: o painel recebe o link do plano e o Jarvis guarda o dia.
+// (O YouVersion deixou de aceitar o login por e-mail e senha: "client is not authorized".)
+// APIs nao oficiais (*.youversionapi.com): podem mudar sem aviso.
 import { getJSON, setJSON, logEvent } from "./store.mjs";
 import { fetchJSON, fetchText, htmlToSpeech, decodeEntities, norm } from "./util.mjs";
 
-const APP_ID = Buffer.from("ODViNjFkOTdhNzliOTZiZTQ2NWViYWVlZTgzYjEzMTM=", "base64").toString();
-const APP_SECRET = Buffer.from("NzVjZjBlMTQxY2JmNDFlZjQxMGFkY2U1YjY1MzdhNDk=", "base64").toString();
 const HDR = { Accept: "application/json", "Accept-Language": "pt-BR,pt;q=0.9", Referer: "http://android.youversionapi.com/",
   "X-YouVersion-App-Platform": "android", "X-YouVersion-App-Version": "17114", "X-YouVersion-Client": "youversion" };
 export const VERSIONS = { NVI: 129, ARC: 211, NVT: 193, ARA: 1608 };
@@ -19,7 +18,12 @@ const BOOKS = { GEN: "Gênesis", EXO: "Êxodo", LEV: "Levítico", NUM: "Números
 const PT2USFM = Object.fromEntries(Object.entries(BOOKS).map(([k, v]) => [norm(v), k]).concat([["salmo", "PSA"], ["proverbio", "PRO"], ["jo", "JOB"]]));
 const DEF = { version: "NVI", user_plans: [], sync_log: [], plan_meta_cache: {}, current_day: 1, total_days: 1, active_plan_title: "nenhum plano ativo" };
 
-export const loadYv = () => getJSON("yv", DEF);
+const OLD = ["access_token", "refresh_token", "token_expires_at", "user_id", "username", "full_name", "email", "auth_method", "auth_error", "logged_in", "last_sync"];
+export async function loadYv() {
+  const yv = await getJSON("yv", DEF);
+  for (const k of OLD) delete yv[k];                                    // sobras do login antigo
+  return yv;
+}
 export const saveYv = (yv) => setJSON("yv", yv);
 const log = (yv, msg) => { yv.sync_log = [...(yv.sync_log || []), `${new Date().toISOString().slice(11, 19)} ${msg}`].slice(-40); };
 
@@ -42,100 +46,14 @@ function text(v, depth = 0) {
   return "";
 }
 const planNum = (p) => (String(p ?? "").match(/^\s*(\d+)/) || [])[1] || "";
-const claims = (tok) => { try { return JSON.parse(Buffer.from(String(tok).split(".")[1], "base64url").toString()); } catch { return {}; } };
 
-async function api(url, yv, params = {}, auth = true) {
-  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ""));
-  const headers = { ...HDR, ...(auth && yv?.access_token ? { Authorization: `Bearer ${yv.access_token}` } : {}) };
-  return fetchJSON(url + (qs.toString() ? "?" + qs : ""), { headers }, 10000);
-}
-
-function applyToken(yv, tok, method) {
-  yv.access_token = tok.access_token;
-  if (tok.refresh_token) yv.refresh_token = tok.refresh_token;
-  const c = claims(yv.access_token);
-  yv.token_expires_at = (c.exp ? c.exp : Math.floor(Date.now() / 1000) + (tok.expires_in || 3600)) - 60;
-  const id = c.user_id || c.uid || c.sub;
-  if (id && /^\d+$/.test(String(id))) yv.user_id = String(id);
-  Object.assign(yv, { auth_method: method, auth_error: "", logged_in: true });
-}
-
-async function tokenRequest(form) {
-  const r = await fetchJSON("https://auth.youversionapi.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: APP_ID, client_secret: APP_SECRET, ...form }) }, 15000);
-  if (r.status === 200 && r.json?.access_token) return { ok: true, tok: r.json };
-  return { ok: false, err: `HTTP ${r.status}: ${r.json?.error_description || r.json?.error || r.text.slice(0, 120)}` };
-}
-
-async function fetchProfile(yv) {
-  if (!yv.user_id) return;
-  const r = await api("https://users.youversionapi.com/3.1/view.json", yv, { id: yv.user_id });
-  const d = unwrap(r.json);
-  if (r.status === 200 && d) {
-    if (d.username) yv.username = String(d.username);
-    const name = d.name || [d.first_name, d.last_name].filter(Boolean).join(" ");
-    if (name) yv.full_name = name;
-  }
-}
-
-export async function ensureToken(yv) {
-  if (yv.access_token && (!yv.token_expires_at || yv.token_expires_at > Date.now() / 1000 + 30)) return true;
-  if (yv.refresh_token) {
-    const r = await tokenRequest({ grant_type: "refresh_token", refresh_token: yv.refresh_token });
-    if (r.ok) { applyToken(yv, r.tok, yv.auth_method || "oauth_password"); log(yv, "token renovado"); return true; }
-    log(yv, `refresh falhou: ${r.err}`);
-  }
-  return false;
-}
-
-export async function login(email, password) {
-  const yv = await loadYv();
-  yv.email = String(email).trim();
-  yv.sync_log = [];
-  const r = await tokenRequest({ grant_type: "password", username: yv.email, password });
-  if (!r.ok) {
-    Object.assign(yv, { auth_error: `Login recusado pelo YouVersion (${r.err}). Conta Google/Apple? Cole o token no painel.`, logged_in: false });
-    await saveYv(yv);
-    return { ok: false, error: yv.auth_error };
-  }
-  applyToken(yv, r.tok, "oauth_password");
-  await fetchProfile(yv);
-  await saveYv(yv);
-  const plans = await sync();
-  return { ok: true, plans_count: plans.length };
-}
-
-export async function setManualToken(token) {
-  const yv = await loadYv();
-  applyToken(yv, { access_token: String(token).replace(/^bearer\s+/i, "").trim() }, "manual_token");
-  await fetchProfile(yv);
-  await saveYv(yv);
-  return sync();
-}
-
-async function moments(yv, kind, pages = 8) {
-  const out = [];
-  for (let page = 1; page <= pages; page++) {
-    const r = await api("https://moments.youversionapi.com/3.1/items.json", yv, { kind, user_id: yv.user_id, page });
-    const d = unwrap(r.json);
-    const items = Array.isArray(d) ? d : d?.moments;
-    if (r.status !== 200 || !items?.length) { if (r.status !== 200) log(yv, `moments ${kind}: HTTP ${r.status}`); break; }
-    out.push(...items);
-    if (d && "next_page" in d && !d.next_page) break;
-  }
-  return out;
-}
-function momentInfo(m) {
-  const o = m.object && typeof m.object === "object" ? m.object : m;
-  return { pid: planNum(deepGet(o, ["plan_id", "reading_plan_id"]) ?? deepGet(m, ["plan_id"])), sub: String(deepGet(o, ["subscription_id"]) || ""),
-    day: +(deepGet(o, ["day", "day_number"]) || 0), created: String(deepGet(o, ["created_dt", "created_at", "updated_dt"]) || deepGet(m, ["created_dt"]) || ""),
-    total: +(deepGet(o, ["total_days", "days_count"]) || 0), title: text(deepGet(o, ["plan_title", "plan_name"])) || text(deepGet(o, ["title", "name"])) };
-}
+const api = (url, params) => fetchJSON(url + "?" + new URLSearchParams(params), { headers: HDR }, 10000);
 
 async function planMeta(yv, pid) {
   const cache = (yv.plan_meta_cache ||= {});
   if (cache[pid]?.title && cache[pid]?.total_days) return cache[pid];
-  const r = await api("https://reading-plans.youversionapi.com/3.1/view.json", yv, { id: pid, language_tag: "pt" });
+  const r = await api("https://reading-plans.youversionapi.com/3.1/view.json", { id: pid, language_tag: "pt" });
+  if (r.status === 404) return null;                                    // plano nao existe
   const d = unwrap(r.json) || {};
   const meta = { title: text(d.name || d.title), total_days: +(d.total_days || d.days || 0) };
   if (!meta.title) {
@@ -146,49 +64,49 @@ async function planMeta(yv, pid) {
   return meta;
 }
 
-export async function sync() {
+/** "https://www.bible.com/pt/reading-plans/123-nome/day/4", "123-nome" ou "123" -> "123" */
+export const planId = (q) => (String(q ?? "").match(/reading-plans\/(\d+)/) || String(q ?? "").match(/^\s*#?(\d+)(?:-[^\s/]*)?\s*$/) || [])[1] || "";
+
+/** Adiciona (ou atualiza o dia de) um plano publico e o deixa ativo. */
+export async function addPlan(link, day = 1) {
+  const pid = planId(link);
+  if (!pid) return { ok: false, error: "Cole o link do plano no bible.com (…/reading-plans/123-nome) ou só o número dele." };
   const yv = await loadYv();
-  if (!(await ensureToken(yv))) { log(yv, "sem token válido: faça login de novo"); await saveYv(yv); return yv.user_plans || []; }
-  if (!yv.username) await fetchProfile(yv);
-  const plans = new Map();
-  for (const m of await moments(yv, "plan_subscription")) {
-    const i = momentInfo(m);
-    if (i.pid && (!plans.has(i.pid) || i.created > plans.get(i.pid).created))
-      plans.set(i.pid, { plan_id: i.pid, subscription_id: i.sub, title: i.title, total_days: i.total, max_done: 0, created: i.created, completed: false });
-  }
-  if (plans.size) {
-    for (const m of await moments(yv, "plan_segment_completion", 15)) {
-      const i = momentInfo(m), p = plans.get(i.pid);
-      if (p && i.day && (!p.created || !i.created || i.created >= p.created)) p.max_done = Math.max(p.max_done, i.day);
-    }
-    for (const m of await moments(yv, "plan_completion")) {
-      const i = momentInfo(m), p = plans.get(i.pid);
-      if (p && (!p.created || !i.created || i.created >= p.created)) p.completed = true;
-    }
-  }
-  const list = [];
-  for (const p of plans.values()) {
-    const meta = await planMeta(yv, p.plan_id);
-    p.title = meta.title || p.title || `Plano #${p.plan_id}`;
-    p.total_days = meta.total_days || p.total_days || p.max_done + 1;
-    p.current_day = Math.max(1, Math.min(p.max_done + 1, p.total_days));
-    list.push(p);
-  }
-  list.sort((a, b) => (a.completed - b.completed) || String(b.created).localeCompare(String(a.created)));
-  yv.user_plans = list;
-  yv.last_sync = new Date().toISOString();
-  log(yv, `sync: ${list.length} planos`);
-  const cur = list.find((p) => p.plan_id === yv.active_plan_id);
-  if (cur) setActive(yv, cur, Math.max(+yv.current_day || 1, cur.current_day));
-  else if (list.length) setActive(yv, list.find((p) => !p.completed) || list[0]);
+  const meta = await planMeta(yv, pid);
+  if (!meta) return { ok: false, error: `O plano ${pid} não existe no YouVersion.` };
+  if (!meta.total_days) return { ok: false, error: "Não consegui abrir esse plano agora. Ele pode ser particular; tente de novo ou escolha outro." };
+  const d = Math.max(1, Math.min(Math.floor(+day) || 1, meta.total_days));
+  if (!(await readDay(yv, pid, d))) return { ok: false, error: `Não consegui baixar o dia ${d} de ${meta.title}. O plano pode ser particular ou não ter texto.` };
+  const plans = (yv.user_plans ||= []);
+  let p = plans.find((x) => x.plan_id === pid);
+  if (!p) plans.push(p = { plan_id: pid });
+  Object.assign(p, { title: meta.title, total_days: meta.total_days, completed: false });
+  setActive(yv, p, d);
   await saveYv(yv);
-  await logEvent("biblia", `Sync YouVersion: ${list.length} planos`);
-  return list;
+  await logEvent("biblia", `Plano ativo: ${p.title} (dia ${d} de ${p.total_days})`);
+  return { ok: true, title: p.title, day: d, total_days: p.total_days };
+}
+
+export async function removePlan(pid) {
+  const yv = await loadYv();
+  yv.user_plans = (yv.user_plans || []).filter((p) => p.plan_id !== String(pid));
+  if (yv.active_plan_id === String(pid)) {
+    if (yv.user_plans.length) setActive(yv, yv.user_plans.find((p) => !p.completed) || yv.user_plans[0]);
+    else Object.assign(yv, { active_plan_id: "", active_plan_title: DEF.active_plan_title, total_days: 1, current_day: 1 });
+  }
+  await saveYv(yv);
+  return { ok: true };
 }
 
 function setActive(yv, p, day) {
-  Object.assign(yv, { active_plan_id: p.plan_id, active_subscription_id: p.subscription_id || "", active_plan_title: p.title,
-    total_days: p.total_days || 1, current_day: Math.max(1, Math.min(+(day || p.current_day || 1), p.total_days || 1)) });
+  Object.assign(yv, { active_plan_id: p.plan_id, active_plan_title: p.title, total_days: p.total_days || 1 });
+  setDay(yv, +(day || p.current_day || 1));
+}
+/** O dia fica no plano ativo e na lista: trocar de plano e voltar nao perde o progresso. */
+function setDay(yv, d) {
+  yv.current_day = Math.max(1, Math.min(d, yv.total_days || d));
+  const p = (yv.user_plans || []).find((x) => x.plan_id === yv.active_plan_id);
+  if (p) p.current_day = yv.current_day;
 }
 
 // ---------------------------------------------------------------- texto biblico
@@ -238,7 +156,7 @@ export async function passagesText(passages, version = "NVI") {
   const out = [];
   for (const p of passages.slice(0, 10)) {
     const [book, ch, v1, v2] = p;
-    const r = await api("https://bible.youversionapi.com/3.1/chapter.json", null, { id: VERSIONS[ver], reference: `${book}.${ch}` }, false);
+    const r = await api("https://bible.youversionapi.com/3.1/chapter.json", { id: VERSIONS[ver], reference: `${book}.${ch}` });
     const content = deepGet(unwrap(r.json), ["content"]);
     const verses = typeof content === "string" ? parseChapter(content) : {};
     const keys = Object.keys(verses).map(Number).filter((k) => !v1 || (k >= v1 && k <= (v2 || v1))).sort((a, b) => a - b);
@@ -254,8 +172,7 @@ export async function passagesText(passages, version = "NVI") {
 }
 
 export async function readDay(yv, pid, day) {
-  await ensureToken(yv);
-  const r = await api("https://reading-plans.youversionapi.com/3.1/references.json", yv, { id: pid, day, language_tag: "pt", version_id: VERSIONS[yv.version] || 129 });
+  const r = await api("https://reading-plans.youversionapi.com/3.1/references.json", { id: pid, day, language_tag: "pt", version_id: VERSIONS[yv.version] || 129 });
   const d = unwrap(r.json);
   if (r.status !== 200 || !d) { log(yv, `plano ${pid} dia ${day}: HTTP ${r.status}`); return null; }
   const passages = parseUsfm(JSON.stringify(deepGet(d, ["references"]) ?? d));
@@ -287,7 +204,6 @@ export async function bible({ action = "read_plan_day", plan = "", day = 0, ref 
   if (version && VERSIONS[version.toUpperCase()]) yv.version = version.toUpperCase();
   const done = async (spoken, extra = {}) => { await saveYv(yv); return { ok: true, action, spoken, plan_title: yv.active_plan_title, day: yv.current_day, total_days: yv.total_days, ...extra }; };
 
-  if (action === "sync") { const ps = await sync(); return { ok: true, action, spoken: ps.length ? `Sincronizei ${ps.length} planos da sua conta.` : "Não encontrei planos. Confira o login no painel.", plans: ps }; }
   if (action === "verse_of_day") { const v = await verseOfDay(); return done(`Versículo do dia, ${v.reference}: ${v.text}`, { reference: v.reference, text: v.text }); }
   if (action === "get_passage" && ref) {
     const usfm = ptRefToUsfm(ref);
@@ -297,23 +213,24 @@ export async function bible({ action = "read_plan_day", plan = "", day = 0, ref 
   }
   if (action === "list_plans") {
     const ups = (yv.user_plans || []).filter((p) => !p.completed);
-    if (!ups.length) return done("Você não tem planos sincronizados. Entre na sua conta do YouVersion pelo painel.");
+    if (!ups.length) return done("Você não tem planos. Adicione um pelo painel, na aba Bíblia.");
     return done(`Você tem ${ups.length} planos em andamento: ` + ups.slice(0, 8).map((p, i) => `${i + 1}, ${p.title}, dia ${p.current_day} de ${p.total_days}`).join("; ") + `. O ativo é ${yv.active_plan_title}.`, { plans: ups });
   }
   if (action === "start_plan" && plan) {
     const p = matchPlan(yv, plan);
-    if (!p) return done(`Não encontrei o plano ${plan} na sua conta.`);
+    if (!p) return done(`Não encontrei o plano ${plan} na sua lista.`);
     setActive(yv, p);
   }
   let prefix = "";
   if (action === "next_plan_day") {
+    if (yv.current_day >= yv.total_days) { const p = (yv.user_plans || []).find((x) => x.plan_id === yv.active_plan_id); if (p) p.completed = true; }
     if (yv.current_day >= yv.total_days) return done(`Parabéns! Você chegou ao último dia de ${yv.active_plan_title}.`);
-    yv.current_day += 1;
+    setDay(yv, yv.current_day + 1);
     prefix = `Avançando para o dia ${yv.current_day}. `;
   }
-  if (!yv.active_plan_id) return done("Nenhum plano ativo. Entre na sua conta do YouVersion pelo painel e sincronize.");
+  if (!yv.active_plan_id) return done("Nenhum plano ativo. Adicione um pelo painel, na aba Bíblia.");
   const d = +day > 0 ? Math.min(+day, yv.total_days || +day) : yv.current_day;
-  yv.current_day = d;
+  setDay(yv, d);
   const r = await readDay(yv, yv.active_plan_id, d);
   if (!r) return done(prefix + `Não consegui baixar o dia ${d} de ${yv.active_plan_title} agora.`);
   const spoken = [prefix + `${yv.active_plan_title}. Dia ${d} de ${yv.total_days}.`, r.devotional, ...r.readings.map((x) => `Leitura de ${x.label}. ${x.text}`)].filter(Boolean).join(" ");
