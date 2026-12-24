@@ -25,6 +25,7 @@
 | Diz “Um momento” com frequência | A nuvem está lenta. Confira o Wi-Fi; no painel, deixe **Respostas rápidas** ligado |
 | “Frases locais” parado em ⏳ | Veja o monitor serial (`Frases locais: lote falhou`). Ele tenta de novo a cada minuto |
 | Música não toca | Veja o [guia de músicas](07-musicas.md): o painel precisa do endereço do servidor e as portas 8000 e 8001 liberadas |
+| O botão “Escolher MP3” está apagado | O servidor de músicas está fora do ar ou é de uma versão antiga: atualize como mostra o [guia de músicas](07-musicas.md) |
 | Volume da música varia muito | O servidor iguala a altura de cada música depois de medir (alguns minutos por música nova) |
 | Entendeu “timer” ou “alarme” errado | Os comandos locais estão em `local_intents.h`. Na dúvida, ele manda o pedido para a IA |
 

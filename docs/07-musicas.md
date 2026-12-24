@@ -11,7 +11,7 @@ suas músicas → seu servidor grátis (Oracle Cloud) → Jarvis
 > ⚖️ **Use só músicas que você tem o direito de usar.** Por exemplo: arquivos que você comprou, músicas livres ou suas próprias gravações.
 > O servidor é **só seu**: não compartilhe o endereço do stream. Não baixe músicas piratas.
 >
-> Por que não o Spotify? O Spotify não deixa aparelhos não oficiais tocarem as músicas dele. Pelo painel, ele continua controlando o seu celular ou PC.
+> Por que não o Spotify? O Spotify não deixa aparelhos não oficiais tocarem as músicas dele.
 
 ## 7.1 Criar o servidor grátis (Oracle Cloud)
 1. Crie a conta em **cloud.oracle.com** → *Sign up*. Na **Home Region**, escolha a mais perto de você, por exemplo **Brazil East (São Paulo)**.
@@ -46,7 +46,10 @@ No fim ele mostra o endereço `http://IP:8001`. Cole esse endereço no painel, e
 O Jarvis recebe o endereço sozinho em até 3 minutos. Não precisa regravar.
 
 ## 7.3 Enviar as músicas
-**Do jeito simples:** copie os arquivos MP3 para o servidor:
+**Pelo painel (mais fácil):** abra a aba **Música**, clique em **Escolher MP3** e selecione um ou mais arquivos, ou arraste para lá.
+Cada arquivo pode ter até 80 MB. Deixe a página aberta até aparecer “adicionada”. A música já entra na lista e pode ser pedida por voz.
+
+**Pelo terminal:** copie os arquivos MP3 para o servidor:
 ```powershell
 scp -i C:\caminho\da\chave.key C:\Musicas\*.mp3 ubuntu@IP:/srv/jarvis-musicas/
 ```
@@ -74,11 +77,15 @@ O nome do arquivo vira o nome da música. Por exemplo: `Artista - Nome da Músic
 
 O servidor iguala a altura de todas as músicas com a voz do Jarvis. Ele mede cada música nova uma vez, o que leva alguns segundos por música.
 
+## Atualizar o servidor
+Se o seu servidor é de uma versão antiga, o painel mostra as músicas, mas não deixa enviar. Para atualizar, repita o passo 7.2 com a pasta `servidor-musica` nova. As músicas e as senhas continuam as mesmas.
+
 ## Comandos úteis no servidor
 | Para | Comando |
 |---|---|
 | Ver se está rodando | `systemctl status jarvis-player icecast2` |
 | Ver o log | `journalctl -u jarvis-player -f` |
+| Apagar uma música enviada pelo painel | `sudo rm "/var/lib/jarvis-player/musicas/NOME.mp3"` |
 | Reiniciar | `sudo systemctl restart jarvis-player` |
 | Desinstalar | `sudo systemctl disable --now jarvis-player icecast2 && sudo rm /usr/local/bin/jarvis-player.py /etc/systemd/system/jarvis-player.service` |
 

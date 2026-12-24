@@ -30,11 +30,6 @@ A chave do Groq vai sozinha para o ESP32. O cartão **Primeiros passos** da Vis�
 ## 3.3 Integrações opcionais (no painel)
 - **Bíblia:** na aba **Bíblia**, cole o link de um plano do [bible.com](https://www.bible.com/pt/reading-plans) e escolha o dia. Não precisa de login no YouVersion.
 - **Músicas:** servidor próprio, grátis, com as suas músicas. Veja o [guia de músicas](07-musicas.md).
-- **Spotify:**
-  1. Em developer.spotify.com, crie um app.
-  2. Copie a *Redirect URI* que aparece na aba **Spotify** do painel e cadastre no app.
-  3. No painel, cole o Client ID e o Client Secret.
-  O Spotify controla o celular ou o PC, mas **não toca no Jarvis**: ele bloqueia aparelhos não oficiais.
 - **Casa inteligente:**
   1. Em iot.tuya.com, crie um projeto e vincule o app SmartLife.
   2. No painel, cole o Access ID e o Secret.

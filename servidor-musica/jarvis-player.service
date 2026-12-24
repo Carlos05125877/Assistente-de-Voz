@@ -12,7 +12,7 @@ EnvironmentFile=/etc/jarvis-player.env
 ExecStart=/usr/bin/python3 -u /usr/local/bin/jarvis-player.py
 Restart=always
 RestartSec=3
-# isolamento: so le a pasta de musicas e so escreve em /var/lib/jarvis-player (alturas medidas)
+# isolamento: so le a pasta de musicas e so escreve em /var/lib/jarvis-player (alturas medidas e MP3 enviados pelo painel)
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

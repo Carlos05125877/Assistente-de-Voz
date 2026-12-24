@@ -16,7 +16,7 @@ Nada passa pelo meu servidor, e você não precisa editar código: o painel grav
 - 🗣️ **Acorda com “Jarvis”**: o reconhecimento roda no próprio chip, sem internet. Com o cancelamento de eco, dá para interromper o Jarvis no meio da fala.
 - ⚡ **Respostas instantâneas** para hora, data, volume, timers e alarmes: o próprio ESP32 entende e responde com frases guardadas na memória.
 - 🧠 **Conversa com IA**: o Groq (gpt-oss-20b) responde perguntas em menos tempo, e o Gemini entra só quando precisa de ferramentas. Voz neural em português.
-- 🎵 **Músicas** nos alto-falantes, do seu servidor grátis (opcional): “toca Sublime”, “pausa”, “próxima”. O Spotify também pode ser controlado no celular ou no PC.
+- 🎵 **Músicas** nos alto-falantes, do seu servidor grátis (opcional): “toca Sublime”, “pausa”, “próxima”. Você envia os MP3 pelo próprio painel.
 - 💡 **Casa inteligente** (SmartLife/Tuya): “liga a luz da sala”.
 - ⏰ **Alarmes, lembretes e timers**, que tocam mesmo sem Wi-Fi.
 - 📖 **Bíblia (YouVersion)**: lê o devocional e as passagens do dia do seu plano.

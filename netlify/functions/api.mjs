@@ -6,7 +6,7 @@ import { splitForTts, zoned, isoDate } from "../lib/util.mjs";
 import { VOICES } from "../lib/tts.mjs";
 import { getWeather, getNews, getQuotes, wikiSummary, newsSpoken, quotesSpoken } from "../lib/info.mjs";
 import { spotify, spotifyCfg, spotifyExchange } from "../lib/spotify.mjs";
-import { musicaStream, musicaCfg } from "../lib/musica.mjs";
+import { musicaStream, musicaCfg, musicaList, musicaPlayFile, musicaUpload } from "../lib/musica.mjs";
 import { smartDevices, smartControl } from "../lib/tuya.mjs";
 import * as YV from "../lib/youversion.mjs";
 import * as A from "../lib/assistant.mjs";
@@ -198,7 +198,7 @@ export default async (req) => {
     if (path === "/spotify/callback" && p.get("code")) {
       const r = await spotifyExchange(p.get("code"), `${url.origin}/spotify/callback`);
       await logEvent("spotify", r.ok ? "Spotify conectado" : `Falha OAuth: ${r.error}`, r.ok ? "info" : "error");
-      return redirect(r.ok ? "/?spotify=ok#spotify" : "/#spotify");
+      return redirect("/#musica");
     }
     if (!auth.isPanel(req)) return path.startsWith("/api/") ? json({ error: "login necessário" }, 401) : redirect("/login");
 
@@ -231,6 +231,13 @@ export default async (req) => {
     if (path === "/api/news") return json(await getNews(p.get("topic") || "", 8));
     if (path === "/api/quotes") return json(await getQuotes());
     if (path === "/api/wiki") return json(await wikiSummary(p.get("q")));
+    if (path === "/api/musica/list") return json(await musicaList());
+    if (path === "/api/musica/play" && M === "POST") return json(await musicaPlayFile((await req.json()).file));
+    if (path === "/api/musica/upload" && M === "POST") {   // um pedaco do MP3 por vez (o Netlify limita o corpo a ~4,5 MB)
+      const r = await musicaUpload({ id: p.get("id") || "", off: p.get("off") || "0", total: p.get("total") || "0", name: p.get("name") || "" }, Buffer.from(await req.arrayBuffer()));
+      if (r.done) await logEvent("musica", `Música adicionada: ${r.title}`);
+      return json(r);
+    }
     if (path === "/api/spotify") return json(await spotify({ action: p.get("action") || "now_playing", q: p.get("q") || "", type: p.get("type") || "track", volume: p.get("volume") ?? undefined, uri: p.get("uri") || "" }));
     if (path === "/api/smart/devices" && M === "POST") { const b = await req.json(); await setJSON("smart_devices", b.devices || []); return json({ ok: true, devices: b.devices || [] }); }
     if (path === "/api/smart/control") { const b = await req.json(); return json({ ok: true, message: await smartControl(b.name, b.state, b.brightness ?? -1, b.color || "") }); }
@@ -257,7 +264,7 @@ export default async (req) => {
     if (path === "/spotify/login") {
       if (p.get("client_id")) await update("secrets", {}, (s) => { s.spotify_client_id = p.get("client_id").trim(); if (p.get("client_secret")) s.spotify_client_secret = p.get("client_secret").trim(); });
       const sp = await spotifyCfg();
-      if (!sp.client_id) return redirect("/#spotify");
+      if (!sp.client_id) return redirect("/#musica");
       const scope = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative";
       return redirect("https://accounts.spotify.com/authorize?" + new URLSearchParams({ response_type: "code", client_id: sp.client_id, scope, redirect_uri: `${url.origin}/spotify/callback` }));
     }

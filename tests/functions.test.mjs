@@ -337,3 +337,42 @@ test("todas as funcoes do site carregam (um import quebrado derruba o deploy no 
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".mjs")))
     assert.equal(typeof (await import(new URL(f, dir))).default, "function", f);
 });
+
+test("musica: lista e envio de MP3 pelo painel (login, assinatura e player antigo)", async () => {
+  const { createHash, createHmac } = await import("node:crypto");
+  const auth = await import("../netlify/lib/auth.mjs");
+  const real = globalThis.fetch, sec = mem.get("secrets"), body = Buffer.from([1, 2, 3, 250]);
+  const key = createHmac("sha256", await auth.deviceToken()).update("jarvis-musica-v1").digest();
+  const up = "/api/musica/upload?id=" + "a".repeat(32) + "&off=0&total=4&name=" + encodeURIComponent("É Ele & Eu.mp3");
+  const H = { cookie, "Content-Type": "application/octet-stream" };
+  const send = (h) => api(new Request("https://x.test" + up, { method: "POST", headers: h, body }));
+  let seen = null, old = false;
+  mem.set("secrets", JSON.stringify({ musica_url: "http://player.test:8001" }));
+  globalThis.fetch = async (u, o = {}) => {
+    if (!String(u).startsWith("http://player.test:8001")) return real(u, o);
+    const path = String(u).slice("http://player.test:8001".length);
+    if (path.startsWith("/upload")) {
+      if (old) return new Response("<html>Unsupported method", { status: 501 });
+      seen = { path, h: o.headers, body: Buffer.from(o.body) };
+      return Response.json({ ok: true, done: true, title: "É Ele & Eu" });
+    }
+    return Response.json(old ? { ok: true, state: "stopped", titles: ["Sublime"] } : { ok: true, state: "stopped", items: [{ file: "Sublime.mp3", title: "Sublime", size: 9 }] });
+  };
+  try {
+    assert.equal((await send({ "Content-Type": "application/octet-stream" })).status, 401);
+    assert.equal(seen, null);
+    assert.equal((await (await send(H)).json()).done, true);
+    const sha = createHash("sha256").update(body).digest("hex");
+    assert.deepEqual(seen.body, body);
+    assert.equal(seen.h["X-Sha256"], sha);
+    assert.equal(seen.h["X-Sig"], createHmac("sha256", key).update(`${seen.h["X-Ts"]}\n${seen.path}\n${sha}`).digest("hex"));
+    const list = async () => (await api(req("/api/musica/list", { headers: { cookie } }))).json();
+    let l = await list();
+    assert.deepEqual([l.ok, l.upload, l.items[0].file], [true, true, "Sublime.mp3"]);
+    old = true; l = await list();
+    assert.deepEqual([l.ok, l.upload, l.items[0].title], [true, false, "Sublime"]);
+    assert.match((await (await send(H)).json()).error, /Atualize o servidor/);
+    mem.set("secrets", "{}");
+    assert.equal((await list()).configured, false);
+  } finally { globalThis.fetch = real; if (sec) mem.set("secrets", sec); else mem.delete("secrets"); }
+});

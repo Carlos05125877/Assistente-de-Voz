@@ -3,6 +3,7 @@
 
 Toca os arquivos de /srv/jarvis-musicas no Icecast local (o mesmo stream que o ESP32 ouve)
 e recebe comandos do Netlify em http://IP:8001/cmd?action=...  (assinados com HMAC).
+Os MP3 enviados pelo painel chegam em pedacos por POST /upload (tambem assinados) e ficam em ENVIADAS.
 
   arquivo -> ffmpeg (decodifica, PCM) -> ffmpeg (MP3 128k, ritmo real) -> Icecast :8000
 O codificador fica ligado entre uma musica e outra (o ESP32 nao perde a conexao).
@@ -19,6 +20,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -35,6 +37,11 @@ BYTES_PER_SEC = 44100 * 2 * 2
 CHUNK = 16384
 STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/jarvis-player")
 GAINS_FILE = os.path.join(STATE, "ganhos.json")
+ENVIADAS = os.path.join(STATE, "musicas")      # enviadas pelo painel (LIB e so leitura para este servico)
+PARCIAL = os.path.join(STATE, "parcial")
+MAX_FILE = 80 * 1024 * 1024
+MAX_CHUNK = 5 * 1024 * 1024
+MIN_FREE = 2 * 1024 ** 3     # sempre deixa 2 GB livres no disco
 TARGET_LUFS = float(os.environ.get("TARGET_LUFS", "-21"))
 DEFAULT_GAIN = -8.0          # ainda nao medida: musica comercial fica em -10 a -14 LUFS
 
@@ -60,12 +67,21 @@ def title(fn):
 
 
 def library():
-    try:
-        names = sorted(f for f in os.listdir(LIB)
-                       if os.path.splitext(f)[1].lower() in EXT and os.path.isfile(os.path.join(LIB, f)))
-    except FileNotFoundError:
-        names = []
-    return [{"file": f, "title": title(f), "n": norm(title(f))} for f in names]
+    found = {}
+    for d in (ENVIADAS, LIB):        # mesmo nome nas duas: vale a da pasta principal
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    if os.path.splitext(e.name)[1].lower() in EXT and e.is_file():
+                        found[e.name] = e.stat().st_size
+        except FileNotFoundError:
+            pass
+    return [{"file": f, "title": title(f), "n": norm(title(f)), "size": found[f]} for f in sorted(found, key=norm)]
+
+
+def path_of(fn):
+    p = os.path.join(LIB, fn)
+    return p if os.path.isfile(p) else os.path.join(ENVIADAS, fn)
 
 
 def search(q, lib, many=False):
@@ -105,7 +121,7 @@ class Loudness:
 
     def gain(self, fn):
         try:
-            size = os.path.getsize(os.path.join(LIB, fn))
+            size = os.path.getsize(path_of(fn))
         except OSError:
             return DEFAULT_GAIN
         with self.lock:
@@ -113,7 +129,7 @@ class Loudness:
         return g["gain"] if g and g.get("size") == size else DEFAULT_GAIN
 
     def measure(self, fn):
-        out = subprocess.run(["nice", "-n", "19", "ffmpeg", "-hide_banner", "-nostats", "-t", "240", "-i", os.path.join(LIB, fn),
+        out = subprocess.run(["nice", "-n", "19", "ffmpeg", "-hide_banner", "-nostats", "-t", "240", "-i", path_of(fn),
                               "-vn", "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True, timeout=600).stderr
         m = re.findall(r"I:\s+(-?[\d.]+) LUFS", out)
         return float(m[-1]) if m else None
@@ -123,7 +139,7 @@ class Loudness:
             for t in library():
                 fn = t["file"]
                 try:
-                    size = os.path.getsize(os.path.join(LIB, fn))
+                    size = os.path.getsize(path_of(fn))
                     with self.lock:
                         g = self.gains.get(fn)
                     if g and g.get("size") == size:
@@ -145,6 +161,86 @@ class Loudness:
 
 
 LOUD = Loudness()
+
+
+class Uploads:
+    """Recebe um MP3 em pedacos e so o coloca na biblioteca depois de inteiro e conferido."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.last = ("", None)      # ultimo envio completo: se a resposta se perdeu, a repeticao recebe a mesma
+
+    @staticmethod
+    def clean_name(name):
+        n = unicodedata.normalize("NFC", re.split(r"[\\/]", name)[-1])
+        n = "".join(c for c in n if unicodedata.category(c)[0] != "C")
+        n = re.sub(r'[<>:"|?*]', " ", n)
+        base, ext = os.path.splitext(re.sub(r"\s+", " ", n).strip(" ."))
+        base = base.encode()[:200].decode(errors="ignore").strip(" .")
+        return base + ".mp3" if base and ext.lower() == ".mp3" else ""
+
+    @staticmethod
+    def is_mp3(path):
+        """Confere o conteudo, nao so o nome: um arquivo de outro tipo renomeado nao entra."""
+        r = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-select_streams", "a:0",
+                            "-show_entries", "format=format_name:stream=codec_name", "-of", "json", path],
+                           capture_output=True, text=True, timeout=30)
+        try:
+            d = json.loads(r.stdout)
+        except ValueError:
+            return False
+        return d.get("format", {}).get("format_name") == "mp3" and any(x.get("codec_name") == "mp3" for x in d.get("streams", []))
+
+    def chunk(self, uid, off, total, name, data):
+        if not re.fullmatch(r"[0-9a-f]{32}", uid):
+            return {"ok": False, "error": "envio invalido"}
+        name = self.clean_name(name)
+        if not name:
+            return {"ok": False, "error": "Só aceito arquivos .mp3."}
+        if not 0 < total <= MAX_FILE:
+            return {"ok": False, "error": f"Arquivo muito grande (máximo {MAX_FILE // 1024 ** 2} MB)."}
+        if off < 0 or not data or off + len(data) > total:
+            return {"ok": False, "error": "pedaco invalido"}
+        with self.lock:
+            if uid == self.last[0]:
+                return self.last[1]
+            os.makedirs(PARCIAL, exist_ok=True)
+            os.makedirs(ENVIADAS, exist_ok=True)
+            part = os.path.join(PARCIAL, uid + ".part")
+            if off == 0:
+                self.clean_old()
+                if shutil.disk_usage(STATE).free - total < MIN_FREE:
+                    return {"ok": False, "error": "O servidor está sem espaço."}
+            if os.path.exists(path_of(name)):
+                return {"ok": False, "exists": True, "error": "Essa música já está no servidor."}
+            have = os.path.getsize(part) if os.path.exists(part) else 0
+            if off > have:
+                return {"ok": False, "error": "faltou um pedaço; envie de novo"}
+            with open(part, "r+b" if have else "wb") as f:      # repetir um pedaco (rede caiu) nao estraga o arquivo
+                f.seek(off)
+                f.write(data)
+                f.truncate()
+            if off + len(data) < total:
+                return {"ok": True, "done": False, "received": off + len(data)}
+            try:
+                if not self.is_mp3(part):
+                    return {"ok": False, "error": "Esse arquivo não é um MP3 válido."}
+                os.replace(part, os.path.join(ENVIADAS, name))
+            finally:
+                if os.path.exists(part):
+                    os.remove(part)
+            print(f"recebida: {name} ({total} bytes)", flush=True)
+            self.last = (uid, {"ok": True, "done": True, "file": name, "title": title(name)})
+            return self.last[1]
+
+    @staticmethod
+    def clean_old():
+        for e in os.scandir(PARCIAL):
+            if e.name.endswith(".part") and time.time() - e.stat().st_mtime > 3600:
+                os.remove(e.path)
+
+
+UPLOADS = Uploads()
 
 
 class Player:
@@ -189,7 +285,7 @@ class Player:
         # volume na altura da voz + limitador em -1 dBFS (as faixas tem picos acima de 0 e estouravam)
         af = f"volume={g}dB,alimiter=limit=0.89:level=0"
         self.dec = subprocess.Popen(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", os.path.join(LIB, t["file"]), "-vn",
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", path_of(t["file"]), "-vn",
              "-af", af, "-f", "s16le", "-ar", "44100", "-ac", "2", "pipe:1"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         self.pos = 0
@@ -243,7 +339,8 @@ class Player:
         return self.queue[self.idx]["title"] if 0 <= self.idx < len(self.queue) else ""
 
     def info(self, **extra):
-        return {"ok": True, "state": self.state, "track": self.current(), "position": round(self.pos / BYTES_PER_SEC),
+        return {"ok": True, "state": self.state, "track": self.current(),
+                "file": self.queue[self.idx]["file"] if 0 <= self.idx < len(self.queue) else "", "position": round(self.pos / BYTES_PER_SEC),
                 "queue": len(self.queue), "index": self.idx, **extra}
 
     def play(self, tracks):
@@ -260,7 +357,8 @@ class Player:
             if action == "status":
                 return self.info(library=len(lib), mount=os.environ["MOUNT"])
             if action == "list":
-                return self.info(library=len(lib), titles=[t["title"] for t in lib])
+                return self.info(library=len(lib), titles=[t["title"] for t in lib],
+                                 items=[{k: t[k] for k in ("file", "title", "size")} for t in lib])
             if action == "pause":
                 if self.state == "playing":
                     self.state = "paused"
@@ -295,6 +393,13 @@ class Player:
         if action == "play_all":
             random.shuffle(lib)
             return self.play(lib) | {"library": len(lib), "mode": "all"}
+        if action == "play_file":            # escolhida na lista do painel
+            first = [t for t in lib if t["file"] == q]
+            if not first:
+                return {"ok": True, "found": False, "state": self.state, "library": len(lib)}
+            rest = [t for t in lib if t["file"] != q]
+            random.shuffle(rest)
+            return self.play(first + rest) | {"found": True}
         if action == "play":
             found = search(q, lib, many=(typ == "artist"))
             if not found:
@@ -313,6 +418,7 @@ PLAYER = Player()
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "jarvis-player"
+    timeout = 60
 
     def log_message(self, fmt, *args):
         pass
@@ -325,17 +431,43 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def signed(self, extra=""):
+        ts, sig = self.headers.get("X-Ts", ""), self.headers.get("X-Sig", "")
+        want = hmac.new(KEY, f"{ts}\n{self.path}{extra}".encode(), hashlib.sha256).hexdigest()
+        return bool(re.fullmatch(r"[0-9]{1,12}", ts)) and abs(time.time() - int(ts)) <= 120 and hmac.compare_digest(sig.encode(), want.encode())
+
+    def do_POST(self):
+        """Pedaco de um MP3: /upload?id=&off=&total=&name=  A assinatura cobre o caminho e o SHA-256 do corpo."""
+        self.close_connection = True
+        u = urlparse(self.path)
+        if u.path != "/upload":
+            return self.reply(404, {"ok": False})
+        sha = self.headers.get("X-Sha256", "")
+        if not self.signed(f"\n{sha}"):              # antes de ler o corpo: quem nao tem a chave nao ocupa memoria
+            return self.reply(403, {"ok": False, "error": "assinatura invalida"})
+        size = self.headers.get("Content-Length", "")
+        if not size.isdigit() or not 0 < int(size) <= MAX_CHUNK:
+            return self.reply(413, {"ok": False, "error": "pedaco grande demais"})
+        data = self.rfile.read(int(size))
+        if len(data) != int(size) or hashlib.sha256(data).hexdigest() != sha:
+            return self.reply(400, {"ok": False, "error": "pedaco corrompido"})
+        p = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            res = UPLOADS.chunk(p.get("id", ""), int(p.get("off", "-1")), int(p.get("total", "0")), p.get("name", ""), data)
+        except Exception as e:
+            print("erro no envio:", e, flush=True)
+            res = {"ok": False, "error": "O servidor não conseguiu guardar a música."}
+        self.reply(200, res)
+
     def do_GET(self):
         u = urlparse(self.path)
         if u.path != "/cmd":
             return self.reply(404, {"ok": False})
-        ts, sig = self.headers.get("X-Ts", ""), self.headers.get("X-Sig", "")
-        want = hmac.new(KEY, f"{ts}\n{self.path}".encode(), hashlib.sha256).hexdigest()
-        if not ts.isdigit() or abs(time.time() - int(ts)) > 120 or not hmac.compare_digest(sig, want):
+        if not self.signed():
             return self.reply(403, {"ok": False, "error": "assinatura invalida"})
         p = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
-            res = PLAYER.command(p.get("action", "status"), p.get("q", "")[:120], p.get("type", "track"))
+            res = PLAYER.command(p.get("action", "status"), p.get("q", "")[:300], p.get("type", "track"))
         except Exception as e:
             res = {"ok": False, "error": str(e)}
         print(f"{p.get('action')} {p.get('q', '')!r} -> {res.get('state')} {res.get('track', '')!r}", flush=True)

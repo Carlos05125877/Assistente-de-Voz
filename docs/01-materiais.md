@@ -20,9 +20,8 @@
 | **Netlify** | Servidor e painel | netlify.com |
 | **Google AI Studio** | Chave do Gemini (a IA) | aistudio.google.com |
 | **Groq** | Chave do Whisper (voz → texto) | console.groq.com |
-| Spotify Developer *(opcional)* | Controlar o Spotify | developer.spotify.com |
 | Tuya IoT *(opcional)* | Lâmpadas e tomadas SmartLife | iot.tuya.com |
 
-> Nenhum desses planos pede cartão. O Spotify precisa de conta Premium para controlar a reprodução.
+> Nenhum desses planos pede cartão.
 
 Próximo: [2. Montagem e ligações →](02-montagem.md)

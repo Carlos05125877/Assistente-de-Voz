@@ -75,7 +75,7 @@ export async function spotify({ action = "now_playing", q = "", type = "track", 
     if (lib) return lib;
   }
   const tok = await spotifyToken();
-  if (!tok) return { ok: false, message: "O Spotify ainda não está conectado. Conecte no painel, na aba Spotify." };
+  if (!tok) return { ok: false, message: "O servidor de músicas ainda não está configurado. Veja a aba Música do painel." };
   const noDevice = (r) => r.status === 404 ? " Abra o Spotify em algum aparelho para eu conseguir tocar."
     : r.status === 403 ? " O Spotify recusou: tocar pela API exige conta Premium." : "";
   if (action === "playlists") {

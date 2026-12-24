@@ -1,7 +1,7 @@
 // Biblioteca de musicas propria (servidor Oracle, servidor-musica/jarvis-player.py).
 // Os comandos vao assinados com HMAC; a chave sai do token do ESP32 (auth.deviceToken), entao nao ha segredo novo.
 // Endereco: segredo "musica_url" no painel (ex.: http://IP:8001) ou variavel MUSICA_URL.
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { getJSON } from "./store.mjs";
 import { fetchJSON } from "./util.mjs";
 import { deviceToken } from "./auth.mjs";
@@ -20,6 +20,36 @@ async function call(cfg, params) {
   const sig = createHmac("sha256", cfg.key).update(`${ts}\n${path}`).digest("hex");
   const r = await fetchJSON(cfg.url + path, { headers: { "X-Ts": ts, "X-Sig": sig } }, 7000);
   return r.status === 200 && r.json ? r.json : null;
+}
+
+/** Lista do painel: { ok, configured, items: [{file, title, size}], state, track, file }. */
+export async function musicaList() {
+  const cfg = await musicaCfg();
+  if (!cfg) return { ok: false, configured: false, error: "Servidor de músicas não configurado." };
+  const r = await call(cfg, { action: "list" });
+  if (!r) return { ok: false, configured: true, error: "O servidor de músicas não respondeu." };
+  // player antigo (sem envio pelo painel) so manda os titulos
+  return { ok: true, configured: true, upload: !!r.items, items: r.items || (r.titles || []).map((title) => ({ file: "", title })), state: r.state, track: r.track, file: r.file || "" };
+}
+
+export async function musicaPlayFile(file) {
+  const cfg = await musicaCfg();
+  const r = cfg && (await call(cfg, { action: "play_file", q: String(file || "") }));
+  if (!r) return { ok: false, error: "O servidor de músicas não respondeu." };
+  return r.found ? { ok: true, track: r.track } : { ok: false, error: "Essa música não está mais no servidor." };
+}
+
+/** Repassa um pedaco de MP3 ao player. O navegador (https) nao pode falar direto com ele (http) nem conhece a chave. */
+export async function musicaUpload({ id, off, total, name }, body) {
+  const cfg = await musicaCfg();
+  if (!cfg) return { ok: false, error: "Servidor de músicas não configurado." };
+  const path = "/upload?" + new URLSearchParams({ id, off, total, name }).toString();
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sha = createHash("sha256").update(body).digest("hex");
+  const sig = createHmac("sha256", cfg.key).update(`${ts}\n${path}\n${sha}`).digest("hex");
+  const r = await fetchJSON(cfg.url + path, { method: "POST", body, headers: { "Content-Type": "application/octet-stream", "X-Ts": ts, "X-Sig": sig, "X-Sha256": sha } }, 9000);
+  if (r.json) return r.json;
+  return { ok: false, error: r.status === 501 ? "Atualize o servidor de músicas para receber arquivos pelo painel (guia Músicas)." : "O servidor de músicas não respondeu.", retry: r.status === 0 };
 }
 
 /** Endereco do stream que o ESP32 toca (o player informa o codigo do mount). "" = sem servidor. */

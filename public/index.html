@@ -67,12 +67,8 @@
   .msg{margin:8px 0;padding:9px 12px;border-radius:10px;max-width:92%}
   .msg.u{background:#12243c;margin-left:auto} .msg.j{background:#0a1c22;border:1px solid #154553}
   .msg small{display:block;color:var(--mute);font-size:11px;margin-bottom:2px}
-  .cover{width:96px;height:96px;border-radius:10px;background:#13233a center/cover;flex:none}
-  .plgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:10px}
-  .pl{background:none;border:1px solid var(--line);border-radius:10px;padding:8px;cursor:pointer;text-align:left;color:inherit;font:inherit;min-width:0}
-  .pl:hover{border-color:var(--accent,#2dd4ff)}
-  .pl .cover{width:100%;height:auto;aspect-ratio:1}
-  .pl b{display:block;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .drop{border:1px dashed var(--line);border-radius:10px;padding:18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .drop.over{border-color:var(--accent,#2dd4ff);background:rgba(45,212,255,.08)}
   .toggle{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
   .toggle input{width:16px;height:16px;accent-color:var(--cyan)}
   .err{background:#2a0f17;border:1px solid #5a2230;color:#ffb3bf;padding:9px 11px;border-radius:8px;margin:8px 0;font-size:13px}
@@ -92,7 +88,7 @@
     <button data-tab="home" class="on"><span class="ico">◎</span>Visão geral</button>
     <button data-tab="voice"><span class="ico">🎙</span>Comandos & voz</button>
     <button data-tab="bible"><span class="ico">📖</span>Bíblia</button>
-    <button data-tab="spotify"><span class="ico">♫</span>Spotify</button>
+    <button data-tab="musica"><span class="ico">♫</span>Música</button>
     <button data-tab="assist"><span class="ico">✦</span>Assistente</button>
     <button data-tab="alarms"><span class="ico">⏰</span>Alarmes & notas</button>
     <button data-tab="system"><span class="ico">⚙</span>Sistema</button>
@@ -103,7 +99,7 @@
       <h1 id="title">Visão geral</h1>
       <span class="chip"><span class="dot" id="dEsp"></span><span id="cEsp">ESP32</span></span>
       <span class="chip"><span class="dot" id="dYv"></span>YouVersion</span>
-      <span class="chip"><span class="dot" id="dSp"></span>Spotify</span>
+      <span class="chip"><span class="dot" id="dMu"></span>Música</span>
       <span class="chip mono" id="cClock">--:--</span>
       <a class="chip" href="/logout" style="text-decoration:none">Sair</a>
     </div>
@@ -148,16 +144,13 @@
         </div>
 
         <div class="card">
-          <h3>Spotify</h3>
-          <div style="display:flex;gap:12px;align-items:center">
-            <div class="cover" id="hCover"></div>
-            <div style="min-width:0"><div id="hTrack" style="font-weight:600">—</div><div class="small muted" id="hArtist"></div></div>
-          </div>
+          <h3>Música <span class="r small muted" id="hMuSt"></span></h3>
+          <div id="hTrack" style="font-weight:600">—</div>
           <div class="row">
-            <button class="btn sm" onclick="sp('previous')">⏮</button>
-            <button class="btn sm" onclick="sp('resume')">▶</button>
-            <button class="btn sm" onclick="sp('pause')">⏸</button>
-            <button class="btn sm" onclick="sp('next')">⏭</button>
+            <button class="btn sm" onclick="mu('previous')">⏮</button>
+            <button class="btn sm" onclick="mu('resume')">▶</button>
+            <button class="btn sm" onclick="mu('pause')">⏸</button>
+            <button class="btn sm" onclick="mu('next')">⏭</button>
           </div>
         </div>
 
@@ -276,51 +269,35 @@
       </div>
     </section>
 
-    <!-- ================= SPOTIFY ================= -->
-    <section id="spotify">
+    <!-- ================= MUSICA ================= -->
+    <section id="musica">
       <div class="grid two">
         <div class="card">
-          <h3>Tocando agora <span class="r"><button class="btn sm" onclick="spNow()">Atualizar</button></span></h3>
-          <div style="display:flex;gap:16px;align-items:center">
-            <div class="cover" id="sCover" style="width:140px;height:140px"></div>
-            <div style="min-width:0;flex:1">
-              <div class="big" style="font-size:20px" id="sName">—</div>
-              <div class="muted" id="sArtist"></div>
-              <div class="small muted" id="sDev"></div>
-              <div class="bar"><i id="sProg"></i></div>
-              <div class="small muted mono" id="sTime"></div>
-            </div>
-          </div>
+          <h3>Tocando agora <span class="r small muted" id="mSt"></span></h3>
+          <div class="big" style="font-size:20px" id="mName">—</div>
           <div class="row">
-            <button class="btn" onclick="sp('previous')">⏮ Anterior</button>
-            <button class="btn pri" onclick="sp('resume')">▶ Tocar</button>
-            <button class="btn" onclick="sp('pause')">⏸ Pausar</button>
-            <button class="btn" onclick="sp('next')">⏭ Próxima</button>
+            <button class="btn" onclick="mu('previous')">⏮ Anterior</button>
+            <button class="btn pri" onclick="mu('resume')">▶ Tocar</button>
+            <button class="btn" onclick="mu('pause')">⏸ Pausar</button>
+            <button class="btn" onclick="mu('next')">⏭ Próxima</button>
           </div>
-          <div class="row"><span class="small muted">Volume do Spotify</span><input type="range" min="0" max="100" value="60" class="grow" onchange="sp('volume','&volume='+this.value)"></div>
+          <div class="hint">Por voz: "Jarvis, toca Sublime", "toca tudo", "pausa a música", "próxima". O volume é o do Jarvis, na Visão geral.</div>
         </div>
         <div class="card">
-          <h3>Buscar e tocar</h3>
-          <div class="row">
-            <input class="grow" id="sQ" placeholder="Música, artista, album ou playlist" onkeydown="if(event.key==='Enter')spSearch()">
-            <select id="sType"><option value="track">Música</option><option value="artist">Artista</option><option value="album">Álbum</option><option value="playlist">Playlist</option></select>
-            <button class="btn pri" onclick="spSearch()">Tocar</button>
+          <h3>Adicionar músicas</h3>
+          <div id="mDrop" class="drop">
+            <input type="file" id="mFile" accept=".mp3,audio/mpeg" multiple hidden>
+            <button class="btn pri" id="mPick" onclick="$('mFile').click()">📎 Escolher MP3</button>
+            <span class="small muted">ou arraste os arquivos para cá (até 80 MB cada)</span>
           </div>
-          <div class="hint" id="sMsg"></div>
-          <details style="margin-top:14px"><summary>Conectar conta Spotify <span id="sConn" class="small muted"></span></summary>
-            <form action="/spotify/login" method="get" class="row">
-              <input class="grow" name="client_id" id="sCid" placeholder="Client ID" required>
-              <input class="grow" type="password" name="client_secret" placeholder="Client Secret" required>
-              <button class="btn" type="submit">Conectar</button>
-            </form>
-            <div class="hint">Redirect URI no Spotify Developer Dashboard: <code id="sRedir"></code></div>
-          </details>
+          <ul class="list" id="mUps"></ul>
+          <div class="hint">O nome do arquivo vira o nome da música, ex.: <b>Artista - Nome da Música.mp3</b>. Envie só músicas que você tem o direito de usar.</div>
         </div>
       </div>
       <div class="card" style="margin-top:16px">
-        <h3>Minhas playlists <span class="r"><button class="btn sm" onclick="spLists()">Carregar</button></span></h3>
-        <div class="hint" id="sPlMsg">Clique em Carregar. Por voz: "Jarvis, toca minha playlist treino".</div>
-        <div id="sPl" class="plgrid"></div>
+        <h3>Músicas no servidor <span class="r"><span class="small muted" id="mCount"></span> <button class="btn sm" onclick="muList()">Atualizar</button></span></h3>
+        <input id="mFilter" placeholder="Filtrar pelo nome" oninput="renderMusic()" style="width:100%">
+        <ul class="list" id="mList"><li class="muted">Carregando...</li></ul>
       </div>
     </section>
 
@@ -437,7 +414,7 @@ som"></textarea>
     <section id="system">
       <div class="grid two">
         <div class="card">
-          <h3>Eventos ao vivo <span class="r"><select id="eFilter" onchange="renderEvents()"><option value="">Todos</option><option>esp32</option><option>voz</option><option>painel</option><option>biblia</option><option>tts</option><option>spotify</option><option>briefing</option><option>lembrete</option><option>rotina</option><option>assistente</option><option>lista</option><option>config</option></select></span></h3>
+          <h3>Eventos ao vivo <span class="r"><select id="eFilter" onchange="renderEvents()"><option value="">Todos</option><option>esp32</option><option>voz</option><option>painel</option><option>biblia</option><option>tts</option><option>musica</option><option>briefing</option><option>lembrete</option><option>rotina</option><option>assistente</option><option>lista</option><option>config</option></select></span></h3>
           <div class="log" id="eLog"></div>
         </div>
         <div class="card">
@@ -480,7 +457,7 @@ som"></textarea>
           <div class="row"><span class="small muted" style="width:130px">Tuya Secret</span><input class="grow" type="password" id="sec_tuya_access_secret"></div>
           <div class="row"><span class="small muted" style="width:130px">Tuya host</span><input class="grow" id="sec_tuya_host" placeholder="openapi.tuyaus.com"></div>
           <div class="row"><span class="small muted" style="width:130px">Webhook casa</span><input class="grow" id="sec_smart_webhook_url" placeholder="opcional (Home Assistant etc.)"></div>
-          <div class="row"><span class="small muted" style="width:130px">Servidor de músicas</span><input class="grow" id="sec_musica_url" placeholder="opcional: http://IP:8001 (seu servidor de músicas; vazio = Spotify)"></div>
+          <div class="row"><span class="small muted" style="width:130px">Servidor de músicas</span><input class="grow" id="sec_musica_url" placeholder="opcional: http://IP:8001 (seu servidor de músicas)"></div>
           <details style="margin-top:8px"><summary class="small muted">Comando de instalação do servidor de músicas</summary>
             <div class="hint">No servidor (Ubuntu), dentro da pasta <code>servidor-musica</code> do projeto, rode:</div>
             <div class="log" id="musicCmd" style="margin-top:6px;user-select:all">clique em “Mostrar”</div>
@@ -552,12 +529,12 @@ async function api(path, opts={}){
 const post = (path, body) => api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 
 // ---------- navegacao
-const TITLES={assist:'Assistente',home:'Visão geral',voice:'Comandos & voz',bible:'Bíblia',spotify:'Spotify',alarms:'Alarmes & notas',system:'Sistema',firmware:'Firmware'};
+const TITLES={assist:'Assistente',home:'Visão geral',voice:'Comandos & voz',bible:'Bíblia',musica:'Música',alarms:'Alarmes & notas',system:'Sistema',firmware:'Firmware'};
 function go(tab){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on', s.id===tab));
   $('title').textContent = TITLES[tab]; history.replaceState(null,'','#'+tab);
-  if(tab==='spotify'){ spNow(); if(!$('sPl').children.length && S?.spotify?.connected) spLists(); }
+  if(tab==='musica') muList();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.tab));
 
@@ -588,27 +565,69 @@ function previewTts(text, key){
 }
 async function saveVoice(){ const d=await post('/api/settings',{voice:$('vVoice').value, rate:$('vRate').value}); if(d) toast('Voz salva'); }
 
-// ---------- spotify
-async function sp(action, extra=''){ const d=await api('/api/spotify?action='+action+extra); if(d){ toast(d.message); setTimeout(spNow, 900);} }
-async function spSearch(){ const q=val('sQ'); if(!q) return; $('sMsg').textContent='Buscando...'; const d=await api('/api/spotify?action=play_query&q='+encodeURIComponent(q)+'&type='+$('sType').value); if(d){ $('sMsg').textContent=d.message; setTimeout(spNow,1200);} }
-async function spLists(){
-  $('sPlMsg').textContent='Carregando...';
-  const d=await api('/api/spotify?action=playlists'); if(!d) return;
-  $('sPlMsg').textContent=d.message;
-  $('sPl').innerHTML=(d.playlists||[]).map(p=>`<button class="pl" data-uri="${esc(p.uri)}" title="${esc(p.name)}"><div class="cover" style="${p.image?`background-image:url('${esc(p.image)}')`:''}"></div><b>${esc(p.name)}</b><span class="small muted">${p.tracks||0} músicas</span></button>`).join('');
-  $('sPl').querySelectorAll('.pl').forEach(b=>b.onclick=()=>sp('play_uri','&uri='+encodeURIComponent(b.dataset.uri)));
+// ---------- musica
+let MU=null, muBusy=false;
+async function mu(action){ const d=await api('/api/spotify?action='+action); if(d){ toast(d.message, !d.ok); setTimeout(muList, 900); } }
+async function muList(){
+  if(!S?.setup?.music){ MU={ok:false, configured:false}; return renderMusic(); }
+  const d=await api('/api/musica/list'); if(d){ MU=d; renderMusic(); }
 }
-const mmss = ms => { const s=Math.floor((ms||0)/1000); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
-async function spNow(){
-  if(!S?.spotify?.connected) return;
-  const d = await api('/api/spotify?action=now_playing'); if(!d) return;
-  const img = d.image ? `url("${d.image}")` : '';
-  ['hCover','sCover'].forEach(i=>$(i).style.backgroundImage=img);
-  $('hTrack').textContent = $('sName').textContent = d.name || d.track || 'Nada tocando';
-  $('hArtist').textContent = $('sArtist').textContent = d.artist ? d.artist + (d.album?' — '+d.album:'') : '';
-  $('sDev').textContent = d.device ? (d.is_playing?'▶ ':'⏸ ')+'em '+d.device : '';
-  $('sProg').style.width = d.duration_ms ? (100*d.progress_ms/d.duration_ms)+'%' : '0';
-  $('sTime').textContent = d.duration_ms ? mmss(d.progress_ms)+' / '+mmss(d.duration_ms) : '';
+const MB = n => n ? (n/1048576).toFixed(1).replace('.',',')+' MB' : '';
+function renderMusic(){
+  const d=MU; if(!d) return;
+  const st=({playing:'tocando',paused:'pausada',stopped:'parada'})[d.state]||'', nome=d.ok ? (d.track||'Nada tocando') : (d.configured ? 'Servidor fora do ar' : 'Servidor não configurado');
+  $('hTrack').textContent=$('mName').textContent=nome; $('hMuSt').textContent=$('mSt').textContent=d.ok?st:'';
+  dot('dMu', d.ok?'ok':(d.configured?'bad':'warn'));
+  $('mPick').disabled = !(d.ok && d.upload);
+  if(!d.ok){
+    $('mCount').textContent='';
+    $('mList').innerHTML = `<li class="muted">${d.configured ? esc(d.error) : 'Para tocar músicas no Jarvis, monte o seu servidor grátis (guia “Músicas” no GitHub) e coloque o endereço em <a href="#system" onclick="go(\'system\');return false">Sistema → Chaves de API</a>.'}</li>`;
+    return;
+  }
+  const f=plainTxt(val('mFilter')), all=d.items||[], items=all.filter(x=>plainTxt(x.title+' '+x.file).includes(f));
+  $('mCount').textContent = all.length+(all.length===1?' música':' músicas');
+  $('mList').innerHTML = items.map(x=>{ const on=x.file && x.file===d.file && d.state!=='stopped';
+    return `<li><div class="grow" style="min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">${on?(d.state==='playing'?'▶ ':'⏸ '):''}${esc(x.title)}</div><div class="small muted" style="overflow-wrap:anywhere">${esc(x.file)}${x.size?' · '+MB(x.size):''}</div></div>${x.file?`<button class="btn sm" data-f="${esc(x.file)}">▶ Tocar</button>`:''}</li>`; }).join('')
+    || `<li class="muted">${all.length?'Nenhuma música com esse nome.':'Ainda não há músicas. Envie a primeira aqui em cima.'}</li>`;
+  $('mList').querySelectorAll('button[data-f]').forEach(b=>b.onclick=()=>muPlay(b.dataset.f));
+}
+const plainTxt = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+async function muPlay(file){ const d=await post('/api/musica/play',{file}); if(d){ toast(d.ok?'Tocando '+d.track:d.error, !d.ok); setTimeout(muList,600); } }
+// O arquivo vai em pedacos de 3 MB: painel -> Netlify (assina) -> servidor de musicas
+async function muSend(file, show){
+  const STEP=3*1048576, id=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(!/\.mp3$/i.test(file.name)) return {ok:false, error:'Só aceito arquivos .mp3.'};
+  if(!file.size) return {ok:false, error:'O arquivo está vazio.'};
+  if(file.size>80*1048576) return {ok:false, error:'Arquivo muito grande (máximo 80 MB).'};
+  let d=null;
+  for(let off=0; off<file.size; off+=STEP){
+    show(Math.round(100*off/file.size)+'%');
+    const url='/api/musica/upload?'+new URLSearchParams({id, off, total:file.size, name:file.name}), body=file.slice(off, off+STEP);
+    for(let t=0; t<3; t++){                      // rede caiu: tenta o mesmo pedaco de novo
+      if(t) await new Promise(r=>setTimeout(r,1500*t));
+      try{ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});
+        if(r.status===401){ location.href='/login'; return {ok:false,error:'Entre de novo no painel.'}; }
+        d=await r.json(); if(r.status>=500) d={ok:false,error:d.error||'Erro HTTP '+r.status,retry:true};
+      }catch(e){ d={ok:false, error:'A conexão caiu durante o envio.', retry:true}; }
+      if(d.ok || !d.retry) break;
+    }
+    if(!d.ok) return d;
+  }
+  return d;
+}
+async function muUpload(files){
+  if(muBusy) return toast('Espere o envio atual terminar', true);
+  files=[...files]; if(!files.length) return;
+  if(!(MU?.ok && MU.upload)) return toast(MU?.ok?'Atualize o servidor de músicas para enviar pelo painel':'O servidor de músicas não está disponível', true);
+  muBusy=true; $('mPick').disabled=true; $('mUps').innerHTML='';
+  const rows=files.map(f=>{ const li=document.createElement('li'); li.innerHTML=`<span class="grow" style="overflow-wrap:anywhere">${esc(f.name)}</span><span class="small muted">na fila</span>`; $('mUps').appendChild(li); return li.lastChild; });
+  let ok=0;
+  for(let i=0;i<files.length;i++){
+    let d; try{ d=await muSend(files[i], t=>rows[i].textContent=t); }catch(e){ d={ok:false, error:'Não consegui ler o arquivo.'}; }
+    rows[i].textContent = d?.done ? '✔ adicionada' : (d?.error||'Falhou'); rows[i].className='small'; rows[i].style.color=d?.done?'var(--green)':'var(--red)'; if(d?.done) ok++;
+  }
+  muBusy=false; $('mFile').value=''; await muList(); if(MU?.upload) $('mPick').disabled=false;
+  if(ok) toast(ok===1?'Música adicionada':ok+' músicas adicionadas');
 }
 
 // ---------- biblia
@@ -702,7 +721,6 @@ function render(){
   dot('dEsp', dev.online?'ok':(dev.last_seen_ago!=null?'bad':'warn'));
   $('cEsp').textContent = dev.online ? 'ESP32 online' : (dev.last_seen_ago!=null ? 'ESP32 offline' : 'ESP32 nunca conectou');
   dot('dYv', yv.active_plan_id?'ok':'warn');
-  dot('dSp', s.spotify.connected?'ok':'bad');
   $('cClock').textContent = s.server.time.slice(11,16);
 
   renderSetup(s);
@@ -749,11 +767,6 @@ function render(){
   const sel=$('rPlan'), cur=sel.value;
   const opts = (plans.length?plans:[{plan_id:yv.active_plan_id,title:yv.active_plan_title}]).map(p=>`<option value="${esc(p.plan_id)}">${esc(p.title)}</option>`).join('');
   if(sel.dataset.sig!==opts){ sel.innerHTML=opts; sel.dataset.sig=opts; sel.value = cur || yv.active_plan_id || ''; }
-
-  // spotify
-  $('sConn').textContent = s.spotify.connected ? '(conectado)' : '(não conectado)';
-  $('sRedir').textContent = s.spotify.redirect_uri||''; if(document.activeElement!==$('sCid')) $('sCid').value = s.spotify.client_id||'';
-  if(!s.spotify.connected){ $('hTrack').textContent='Spotify não conectado'; }
 
   // voz / config
   const vs=$('vVoice'); if(!vs.options.length){ vs.innerHTML=(s.voices||[]).map(v=>`<option value="${v.id}">${esc(v.label)}</option>`).join(''); vs.value=s.settings.voice; $('vRate').value=s.settings.rate; }
@@ -846,13 +859,14 @@ $('qSpeak').onclick = () => assistSpeak('quotes');
 // ---------- inicio
 $('hVol').oninput = e => $('hVolL').textContent = e.target.value+'%';
 $('hVol').onchange = e => esp({type:'volume', v:+e.target.value});
-const qs = new URLSearchParams(location.search);
-if(qs.get('spotify')){ toast('Spotify conectado!'); history.replaceState(null,'','/#spotify'); }
 go((location.hash||'#home').slice(1) in TITLES ? (location.hash||'#home').slice(1) : 'home');
 // Poucas requisicoes = poucos creditos do Netlify: estado a cada 10 s so com a aba visivel.
-refresh(); loadWeather(); setTimeout(spNow, 800); loadAssist(); setTimeout(loadInfo, 600);
+$('mFile').onchange = e => muUpload(e.target.files);
+['dragover','dragleave','drop'].forEach(ev=>$('mDrop').addEventListener(ev, e=>{ e.preventDefault(); $('mDrop').classList.toggle('over', ev==='dragover'); if(ev==='drop') muUpload(e.dataTransfer.files); }));
+window.addEventListener('beforeunload', e=>{ if(muBusy) e.preventDefault(); });
+refresh().then(muList); loadWeather(); loadAssist(); setTimeout(loadInfo, 600);
 setInterval(()=>{ if(!document.hidden) loadAssist(); }, 30000); setInterval(()=>{ if(!document.hidden) loadInfo(); }, 600000);
-setInterval(refresh, 10000); setInterval(()=>{ if(!document.hidden && $('spotify').classList.contains('on')) spNow(); }, 20000); setInterval(()=>{ if(!document.hidden) loadWeather(false); }, 1800000);
+setInterval(refresh, 10000); setInterval(()=>{ if(!document.hidden && !muBusy && $('musica').classList.contains('on')) muList(); }, 20000); setInterval(()=>{ if(!document.hidden) loadWeather(false); }, 1800000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ refresh(); loadAssist(); } });
 // timers: contagem regressiva local entre os syncs
 setInterval(()=>{ if(!S) return; (S.timers||[]).forEach(t=>t.left=Math.max(0,t.left-1)); $('tActive').innerHTML=(S.timers||[]).map(t=>`⏲ ${esc(t.label)} — ${Math.floor(t.left/60)}:${String(t.left%60).padStart(2,'0')}`).join('<br>')||'<span class="muted">Nenhum timer ativo</span>'; }, 1000);
