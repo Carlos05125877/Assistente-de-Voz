@@ -330,3 +330,10 @@ test("pausar musica: varias formas de falar viram pause (regra direta, sem IA)",
     assert.ok(!r || !/paus/i.test(r.reply), "pausou sem querer: " + f);
   }
 });
+
+test("todas as funcoes do site carregam (um import quebrado derruba o deploy no Netlify)", async () => {
+  const { readdirSync } = await import("node:fs");
+  const dir = new URL("../netlify/functions/", import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".mjs")))
+    assert.equal(typeof (await import(new URL(f, dir))).default, "function", f);
+});
